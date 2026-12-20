@@ -359,7 +359,7 @@
                 "Master,moveVObjectSide": "Bottom"
               }
             },
-            "fieldHtmlText": "PHA+bWVudTogY2FuY2VsbGVkPC9wPgo8cD5zZWdtZW50czogY2VsbENsaWNrIGNvbHVtbiAw\nICgpIHJvdyAxIHJlY3QgMzgwLDM0MCw0NjAsMzc0PC9wPgo8cD5zZWdtZW50czogc2VsZWN0\naW9uQ2hhbmdlZCAxICh3YXMgNCk8L3A+CjxwPnNlZ21lbnRzOiBjZWxsQ2xpY2sgY29sdW1u\nIDAgKCkgcm93IDQgcmVjdCA2MjAsMzQwLDcwMCwzNzQ8L3A+CjxwPnNlZ21lbnRzOiBzZWxl\nY3Rpb25DaGFuZ2VkIDQgKHdhcyAzKTwvcD4KPHA+c2VnbWVudHM6IGNlbGxDbGljayBjb2x1\nbW4gMCAoKSByb3cgMyByZWN0IDU0MCwzNDAsNjIwLDM3NDwvcD4KPHA+c2VnbWVudHM6IHNl\nbGVjdGlvbkNoYW5nZWQgMyAod2FzIDIpPC9wPgo8cD50cmVlOiBjZWxsQ2xpY2sgY29sdW1u\nIDEgKG5hbWUpIHJvdyAyLjEgcmVjdCAyMCw0MDIsMjcwLDQyODwvcD4KPHA+dHJlZTogc2Vs\nZWN0aW9uQ2hhbmdlZCAyLjEgKHdhcyApPC9wPgo8cD50cmVlOiByb3dUb2dnbGVkIDIgdHJ1\nZTwvcD4KPHA+Y2Fyb3VzZWw6IGNlbGxDbGljayBjb2x1bW4gMCAoKSByb3cgMiByZWN0IDUy\nMCwzODgsNjYwLDU0MDwvcD4KPHA+Y2Fyb3VzZWw6IHNlbGVjdGlvbkNoYW5nZWQgMiAod2Fz\nICk8L3A+CjxwPnRhYnM6IGNlbGxDbGljayBjb2x1bW4gMCAoKSByb3cgMSByZWN0IDM4MCwy\nNzAsNTA1LDMyNjwvcD4KPHA+dGFibGU6IGNlbGxDbGljayBjb2x1bW4gNyAoYWN0aW9uKSBy\nb3cgNCByZWN0IDgwMCwxMjYsODgwLDE1MjwvcD4KPHA+dGFibGU6IGNlbGxBY3Rpb24gYWN0\naW9uIHJvdyA0PC9wPgo8cD50YWJsZTogc2VsZWN0aW9uQ2hhbmdlZCA0ICh3YXMgKTwvcD4K\nPHA+PC9wPg==",
+            "fieldHtmlText": "PHA+PC9wPg==",
             "origID": 1009,
             "properties": {
               "altId": 0,
@@ -405,7 +405,7 @@
               "lockLoc": false,
               "lockText": true,
               "margins": 8,
-              "markdownText": "menu: cancelled\n\nsegments: cellClick column 0 \\(\\) row 1 rect 380,340,460,374\n\nsegments: selectionChanged 1 \\(was 4\\)\n\nsegments: cellClick column 0 \\(\\) row 4 rect 620,340,700,374\n\nsegments: selectionChanged 4 \\(was 3\\)\n\nsegments: cellClick column 0 \\(\\) row 3 rect 540,340,620,374\n\nsegments: selectionChanged 3 \\(was 2\\)\n\ntree: cellClick column 1 \\(name\\) row 2.1 rect 20,402,270,428\n\ntree: selectionChanged 2.1 \\(was \\)\n\ntree: rowToggled 2 true\n\ncarousel: cellClick column 0 \\(\\) row 2 rect 520,388,660,540\n\ncarousel: selectionChanged 2 \\(was \\)\n\ntabs: cellClick column 0 \\(\\) row 1 rect 380,270,505,326\n\ntable: cellClick column 7 \\(action\\) row 4 rect 800,126,880,152\n\ntable: cellAction action row 4\n\ntable: selectionChanged 4 \\(was \\)\n\n\n",
+              "markdownText": "",
               "multipleHilites": false,
               "name": "log",
               "noncontiguousHilites": false,
