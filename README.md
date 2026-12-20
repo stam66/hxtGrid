@@ -166,3 +166,9 @@ After reinstalling a new build in a running IDE, the panes keep their old script
 - Wheel scrolling, column-edge dragging, thumb dragging and carousel dragging have not been tried with a real mouse yet (they cannot be simulated in the tests).
 - Frozen columns, wrapped text and per-row heights, drag reordering of rows and columns, swipe actions, lazy loading of rows.
 - Only macOS has been tested.
+
+## Licence
+
+hxtGrid is free software, released under the GNU General Public License, version 3. See [LICENSE](LICENSE).
+
+Copyright (c) 2026 Stam Kapetanakis
