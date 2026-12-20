@@ -114,6 +114,120 @@ function peopleColumns
    return tCols
 end peopleColumns
 
+-- Lists longer than one piece (the widget builds long lists 128 rows at a
+-- time and joins them): the rows must keep their order.
+command longListChecks
+   local tData, i, tRow, tIDs, tGot, tText
+   repeat with i = 1 to 300
+      put "n" & i into tData[i]["name"]
+      put 301 - i into tData[i]["age"]
+   end repeat
+   put 5 into tData[2]["rowID"]
+   put 5 into tData[200]["rowID"]
+   create widget "long" as kWidgetKind
+   set the rect of widget "long" to 800,160,1120,300
+   set the columnNames of widget "long" to "name,age"
+   set the gridData of widget "long" to tData
+   check "long: rows", the numberOfRows of widget "long", 300
+   check "long: order kept", the cellValue of element "name" of element 1 of widget "long" & "," & the cellValue of element "name" of element 129 of widget "long" & "," & the cellValue of element "name" of element 300 of widget "long", "n1,n129,n300"
+   put the rowIDs of widget "long" into tIDs
+   check "long: every row has an id", the number of items of tIDs, 300
+   check "long: first of a doubled id keeps it", item 2 of tIDs, 5
+   check "long: second of a doubled id gets a new one", item 200 of tIDs is not 5 and item 200 of tIDs > 0, true
+   put the gridData of widget "long" into tGot
+   check "long: data comes back in order", tGot[150]["name"] & "/" & the number of elements in tGot, "n150/300"
+   set the sortColumn of widget "long" to "age"
+   check "long: number sort", the cellValue of element "name" of element 1 of widget "long" & "," & the cellValue of element "name" of element 300 of widget "long", "n300,n1"
+   set the sortColumn of widget "long" to "name"
+   check "long: text sort", the cellValue of element "name" of element 1 of widget "long" & "," & the cellValue of element "name" of element 2 of widget "long", "n1,n10"
+   set the sortColumn of widget "long" to empty
+   set the gridData of widget "long" to tData
+   put "added" into tRow["name"]
+   set the addRow of widget "long" to tRow
+   check "long: add at the end", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 301 of widget "long", "301/added"
+   set the addRow of element 130 of widget "long" to tRow
+   check "long: insert in the middle", the cellValue of element "name" of element 129 of widget "long" & "," & the cellValue of element "name" of element 130 of widget "long" & "," & the cellValue of element "name" of element 131 of widget "long", "n129,added,n130"
+   set the deleteRow of widget "long" to 130
+   check "long: delete in the middle", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 130 of widget "long", "301/n130"
+   set the cellValue of element "name" of element 200 of widget "long" to "changed"
+   check "long: change one cell", the cellValue of element "name" of element 199 of widget "long" & "," & the cellValue of element "name" of element 200 of widget "long" & "," & the cellValue of element "name" of element 201 of widget "long", "n199,changed,n201"
+   put the gridText of widget "long" into tText
+   check "long: gridText lines", the number of lines of tText & "/" & item 1 of line 300 of replaceText(tText, tab, ","), "301/n300"
+   set the gridText of widget "long" to tText
+   check "long: gridText round trip", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 300 of widget "long", "301/n300"
+   set the addText of widget "long" to "x1" & tab & "1" & return & "x2" & tab & "2"
+   check "long: addText", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 303 of widget "long", "303/x2"
+   -- number sorts: whole numbers with negatives (sorted by the engine), then decimals
+   put empty into tData
+   repeat with i = 1 to 300
+      put "n" & i into tData[i]["name"]
+      put (i mod 7) - 3 into tData[i]["age"]
+   end repeat
+   set the gridData of widget "long" to tData
+   set the sortColumn of widget "long" to "age"
+   check "long: negative whole numbers sort, rows in their order within a value", the cellValue of element "name" of element 1 of widget "long" & "," & the cellValue of element "name" of element 2 of widget "long" & "," & the cellValue of element "age" of element 300 of widget "long", "n7,n14,3"
+   set the sortOrder of widget "long" to "descending"
+   check "long: descending", the cellValue of element "age" of element 1 of widget "long" & "," & the cellValue of element "age" of element 300 of widget "long", "3,-3"
+   set the sortOrder of widget "long" to "ascending"
+   set the sortColumn of widget "long" to empty
+   repeat with i = 1 to 300
+      put (301 - i) / 4 into tData[i]["age"]
+   end repeat
+   set the gridData of widget "long" to tData
+   set the sortColumn of widget "long" to "age"
+   check "long: decimals sort", the cellValue of element "name" of element 1 of widget "long" & "," & the cellValue of element "name" of element 300 of widget "long", "n300,n1"
+   check "long: ids after a sort", the number of items of the rowIDs of widget "long" & "/" & (the idOfRow of element 1 of widget "long" > 0), "300/true"
+   -- a flat grid that gets a row with children becomes a tree, and flat again without it
+   put empty into tRow
+   put "parent" into tRow["name"]
+   put "kid" into tRow["children"][1]["name"]
+   put true into tRow["expanded"]
+   set the rowData of element 3 of widget "long" to tRow
+   check "long: a row given children makes a tree", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element "3.1" of widget "long", "300/kid"
+   set the hilitedRow of widget "long" to "3.1"
+   check "long: the child can be selected", the hilitedRow of widget "long", "3.1"
+   set the deleteRow of widget "long" to 3
+   set the hilitedRow of widget "long" to "250"
+   check "long: flat again after the parent goes", the numberOfRows of widget "long" & "/" & the hilitedRow of widget "long", "299/250"
+   set the hilitedRow of widget "long" to "7,3,120"
+   check "long: one selection keeps the first row named", the hilitedRow of widget "long", "7"
+   set the multiHilite of widget "long" to true
+   set the hilitedRow of widget "long" to "7,3,120"
+   check "long: several rows read back in row order", the hilitedRow of widget "long", "3,7,120"
+   -- what gridData takes: an array keyed 1 to n, any other array renumbered, or empty
+   set the gridData of widget "long" to empty
+   check "long: empty clears the rows", the numberOfRows of widget "long", 0
+   put empty into tData
+   put "a" into tData[1]["name"]
+   put "b" into tData[2]["name"]
+   set the gridData of widget "long" to tData
+   check "long: rows again after empty", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 2 of widget "long", "2/b"
+   put "e" into tData[5]["name"]
+   set the gridData of widget "long" to tData
+   check "long: a gap in the keys is closed", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 3 of widget "long", "3/e"
+   put empty into tData
+   put "b" into tData[2]["name"]
+   put "c" into tData[3]["name"]
+   set the gridData of widget "long" to tData
+   check "long: keys that start at 2 are renumbered", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 1 of widget "long", "2/b"
+   put empty into tData
+   put "z" into tData[0]["name"]
+   put "a" into tData[1]["name"]
+   put "m" into tData[-4]["name"]
+   put "h" into tData[0.5]["name"]
+   set the gridData of widget "long" to tData
+   check "long: zero, negative and decimal keys go in number order", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 1 of widget "long" & the cellValue of element "name" of element 2 of widget "long" & the cellValue of element "name" of element 3 of widget "long" & the cellValue of element "name" of element 4 of widget "long", "4/mzha"
+   put empty into tData
+   put "x" into tData["first"]["name"]
+   put "y" into tData[10]["name"]
+   put "w" into tData[9]["name"]
+   set the gridData of widget "long" to tData
+   check "long: keys that are names are left out", the numberOfRows of widget "long" & "/" & the cellValue of element "name" of element 1 of widget "long" & the cellValue of element "name" of element 2 of widget "long", "2/wy"
+   set the gridData of widget "long" to "some text"
+   check "long: text gives no rows", the numberOfRows of widget "long", 0
+   delete widget "long"
+end longListChecks
+
 command runTests
    local tRoot, tOut, tPackage, tData, tGot, tCols, tTree, tItems, tAssets, tName
    put $HXTGRID_ROOT into tRoot
@@ -545,6 +659,8 @@ command runTests
 
    export snapshot from rect (the rect of card 1 of stack "GridTest") of card 1 of stack "GridTest" to file (tOut & "/grids.png") as PNG
    check "snapshot written", there is a file (tOut & "/grids.png"), true
+
+   longListChecks
 
    put the rowIDs of widget "table" into url ("file:" & tOut & "/ids.txt")
    save stack "GridTest" as (tOut & "/gridtest.hyperxtalk")

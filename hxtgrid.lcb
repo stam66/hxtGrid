@@ -285,7 +285,7 @@ Syntax: get the gridData of <widget>
 Summary: The rows of the grid
 
 Parameters:
-pRows (array): One element per row, numbered from 1. Each row is an array keyed by column name.
+pRows (array): One element per row, numbered from 1. Each row is an array keyed by column name. An array whose keys are not 1 to n is renumbered: the keys that are numbers are taken in their order and the others are left out. Empty clears the rows.
 
 Description:
 A row may also hold these elements, which are not columns:
@@ -1152,6 +1152,27 @@ set the editValue of tGrid to the text of me
 Related: editCell (property), cellEdited (message)
 **/
 property editValue get getEditValue set setEditValue
+
+/**
+Syntax: set the gridRowList of <widget> to <pRows>
+
+Summary: Used by <gridData> to take its rows in; an array keyed 1 to n with no gaps
+
+Description:
+Part of how <gridData> works, not for scripts. Setting <gridData> passes
+the rows on through this property, which lets the engine turn an array
+keyed 1 to n into the widget's list of rows in one step. An array with any
+other keys is refused here; <gridData> renumbers such an array first, so
+set <gridData>.
+
+Example:
+-- the same as setting the gridData, for an array keyed 1 to n:
+set the gridRowList of widget "People" to tData
+
+Related: gridData (property)
+**/
+property gridRowList get getGridData set setGridRowList
+metadata gridRowList.user_visible is "false"
 metadata editValue.user_visible is "false"
 
 /**
@@ -2385,6 +2406,20 @@ private variable mAccentColor as String
 
 -- not saved
 private variable mFlat as List
+private variable mFlatDone as List
+-- With no tree in the rows, the rows showing are mRows themselves: mFlat stays
+-- empty and entryAt makes an entry when one is asked for.
+private variable mFlatLazy as Boolean
+private variable mFlatCount as Number
+-- True while a row may be without an id or share one: see needIDs.
+private variable mIDsDirty as Boolean
+-- True while rows may carry a selection mark.
+private variable mMarked as Boolean
+-- False once the rows are known to have no children: flattenRows then has
+-- nothing to look through. Set wherever rows come in from outside.
+private variable mMaybeTree as Boolean
+-- Whether normalRows found the rows clean, so without children.
+private variable mCameClean as Boolean
 private variable mIsTree as Boolean
 private variable mSelected as Array
 private variable mAnchor as Number
@@ -2445,6 +2480,12 @@ private handler setDefaults() returns nothing
 	put true into mAllowResizing
 
 	put [] into mFlat
+	put [] into mFlatDone
+	put true into mFlatLazy
+	put 0 into mFlatCount
+	put true into mIDsDirty
+	put true into mMaybeTree
+	put false into mMarked
 	put false into mIsTree
 	put the empty array into mSelected
 	put 0 into mAnchor
@@ -2481,6 +2522,7 @@ public handler OnCreate() returns nothing
 end handler
 
 public handler OnSave(out rProperties as Array)
+	needIDs()
 	put the empty array into rProperties
 	put mColumns into rProperties["gridColumns"]
 	put mRows into rProperties["gridData"]
@@ -2517,6 +2559,8 @@ public handler OnLoad(in pProperties as Array)
 	end if
 	if "gridData" is among the keys of pProperties then
 		put normalRows(pProperties["gridData"]) into mRows
+		put true into mIDsDirty
+		put true into mMaybeTree
 	end if
 	put boolIn(pProperties, "autoColumns", true) into mAutoColumns
 	put maxOf(mNextID, numberOf(pProperties, "nextID")) into mNextID
@@ -2599,10 +2643,10 @@ private handler getPreferredSize() returns List
 	variable tWidth as Number
 	if mLayout is "strip" then
 		put 56 into tHeight
-		put maxOf(mItemWidth, 72) * the number of elements in mFlat into tWidth
+		put maxOf(mItemWidth, 72) * mFlatCount into tWidth
 		return [maxOf(72, minOf(tWidth, 900)), tHeight]
 	end if
-	put the number of elements in mFlat * mRowHeight into tHeight
+	put mFlatCount * mRowHeight into tHeight
 	if mShowHeader then
 		add mHeaderHeight to tHeight
 	end if
@@ -2881,7 +2925,7 @@ private handler stripItemWidth() returns Number
 		return mItemWidth
 	end if
 	variable tCount as Number
-	put the number of elements in mFlat into tCount
+	put mFlatCount into tCount
 	if tCount is 0 then
 		return my width
 	end if
@@ -2890,7 +2934,7 @@ end handler
 
 private handler maxScrollX() returns Number
 	if mLayout is "strip" then
-		return maxOf(0, stripItemWidth() * the number of elements in mFlat - my width)
+		return maxOf(0, stripItemWidth() * mFlatCount - my width)
 	end if
 	return maxOf(0, mContentWidth - my width)
 end handler
@@ -2899,7 +2943,7 @@ private handler maxScrollY() returns Number
 	if mLayout is "strip" then
 		return 0
 	end if
-	return maxOf(0, the number of elements in mFlat * mRowHeight - (my height - headerSpace()))
+	return maxOf(0, mFlatCount * mRowHeight - (my height - headerSpace()))
 end handler
 
 private handler clampScroll() returns nothing
@@ -2948,7 +2992,7 @@ private handler rowAt(in pY as Number) returns Number
 	end if
 	variable tIndex as Number
 	put the floor of ((pY - headerSpace() + mScrollY) / mRowHeight) + 1 into tIndex
-	if tIndex < 1 or tIndex > the number of elements in mFlat then
+	if tIndex < 1 or tIndex > mFlatCount then
 		return 0
 	end if
 	return tIndex
@@ -2991,7 +3035,7 @@ end handler
 private handler itemAt(in pX as Number) returns Number
 	variable tIndex as Number
 	put the floor of ((pX + mScrollX) / stripItemWidth()) + 1 into tIndex
-	if tIndex < 1 or tIndex > the number of elements in mFlat then
+	if tIndex < 1 or tIndex > mFlatCount then
 		return 0
 	end if
 	return tIndex
@@ -3077,7 +3121,7 @@ private handler paintRows() returns nothing
 	variable tFirst as Number
 	variable tLast as Number
 	put the floor of (mScrollY / mRowHeight) + 1 into tFirst
-	put minOf(the number of elements in mFlat, the floor of ((mScrollY + my height - tHead) / mRowHeight) + 1) into tLast
+	put minOf(mFlatCount, the floor of ((mScrollY + my height - tHead) / mRowHeight) + 1) into tLast
 
 	variable tFont as Font
 	put gridFont(0, false) into tFont
@@ -3087,7 +3131,7 @@ private handler paintRows() returns nothing
 	variable tIndex as Number
 	repeat with tIndex from tFirst up to tLast
 		variable tEntry as Array
-		put mFlat[tIndex] into tEntry
+		put entryAt(tIndex) into tEntry
 		variable tRow as Array
 		put tEntry["row"] into tRow
 		variable tTop as Number
@@ -3399,14 +3443,14 @@ private handler paintStrip() returns nothing
 	put the size of tFont + 8 into tLabelBand
 
 	variable tIndex as Number
-	repeat with tIndex from 1 up to the number of elements in mFlat
+	repeat with tIndex from 1 up to mFlatCount
 		variable tLeft as Number
 		put (tIndex - 1) * tWide - mScrollX into tLeft
 		if tLeft > my width or tLeft + tWide < 0 then
 			next repeat
 		end if
 		variable tEntry as Array
-		put mFlat[tIndex] into tEntry
+		put entryAt(tIndex) into tEntry
 		variable tRow as Array
 		put tEntry["row"] into tRow
 		variable tPath as String
@@ -3786,7 +3830,7 @@ public handler OnClick() returns nothing
 	end if
 
 	variable tEntry as Array
-	put mFlat[tIndex] into tEntry
+	put entryAt(tIndex) into tEntry
 	variable tRow as Array
 	put tEntry["row"] into tRow
 	variable tPath as String
@@ -3859,7 +3903,7 @@ private handler clickSelect(in pIndex as Number) returns nothing
 	variable tBefore as String
 	put getHilitedRow() into tBefore
 	variable tEntry as Array
-	put mFlat[pIndex] into tEntry
+	put entryAt(pIndex) into tEntry
 	variable tPath as String
 	put tEntry["path"] into tPath
 
@@ -3881,7 +3925,7 @@ private handler clickSelect(in pIndex as Number) returns nothing
 			put true into mSelected[tPath]
 		end if
 		put pIndex into mAnchor
-	else if tMode is "range" and mAnchor >= 1 and mAnchor <= the number of elements in mFlat then
+	else if tMode is "range" and mAnchor >= 1 and mAnchor <= mFlatCount then
 		put the empty array into mSelected
 		variable tFrom as Number
 		variable tTo as Number
@@ -3889,7 +3933,7 @@ private handler clickSelect(in pIndex as Number) returns nothing
 		put maxOf(mAnchor, pIndex) into tTo
 		variable tIndex as Number
 		repeat with tIndex from tFrom up to tTo
-			put mFlat[tIndex] into tEntry
+			put entryAt(tIndex) into tEntry
 			variable tEach as String
 			put tEntry["path"] into tEach
 			put true into mSelected[tEach]
@@ -3926,6 +3970,51 @@ private handler comparePairs(in pLeft as any, in pRight as any) returns Integer
 end handler
 
 -- A list from a list, or from an array with number keys, in key order.
+-- A long list is built in pieces and joined at the end: in LCB every push
+-- copies the whole list, so pushing row after row onto one list takes time
+-- that grows with the square of the number of rows.
+private handler pushOnto(inout xDone as List, inout xPiece as List, in pValue as optional any) returns nothing
+	push pValue onto xPiece
+	if the number of elements in xPiece >= 128 then
+		push xPiece onto xDone
+		put [] into xPiece
+	end if
+end handler
+
+-- The one list made of the pieces pushOnto filled, joined two by two.
+private handler joinedList(in pDone as List, in pPiece as List) returns List
+	variable tLists as List
+	put pDone into tLists
+	if the number of elements in pPiece > 0 or the number of elements in tLists is 0 then
+		push pPiece onto tLists
+	end if
+	repeat while the number of elements in tLists > 1
+		variable tNext as List
+		put [] into tNext
+		variable tCount as Number
+		put the number of elements in tLists into tCount
+		variable tIndex as Number
+		put 1 into tIndex
+		repeat while tIndex <= tCount
+			variable tJoined as List
+			put tLists[tIndex] into tJoined
+			if tIndex < tCount then
+				variable tMore as List
+				put tLists[tIndex + 1] into tMore
+				if the number of elements in tJoined is 0 then
+					put tMore into tJoined
+				else if the number of elements in tMore > 0 then
+					splice tMore after element (the number of elements in tJoined) of tJoined
+				end if
+			end if
+			push tJoined onto tNext
+			add 2 to tIndex
+		end repeat
+		put tNext into tLists
+	end repeat
+	return tLists[1]
+end handler
+
 private handler listOf(in pValue as optional any) returns List
 	if pValue is nothing then
 		return []
@@ -3938,34 +4027,91 @@ private handler listOf(in pValue as optional any) returns List
 	end if
 	variable tArray as Array
 	put pValue into tArray
+	-- the usual case, keys 1 to n: taken in order, with no sorting
+	variable tCount as Number
+	put the number of elements in tArray into tCount
+	variable tInOrder as List
+	put [] into tInOrder
+	variable tInOrderDone as List
+	put [] into tInOrderDone
+	variable tSequence as Boolean
+	put true into tSequence
+	variable tPlace as Number
+	repeat with tPlace from 1 up to tCount
+		variable tPlaceKey as String
+		put tPlace formatted as string into tPlaceKey
+		if not (tPlaceKey is among the keys of tArray) then
+			-- a key the formatting did not give: the slow way below
+			put false into tSequence
+			exit repeat
+		end if
+		push tArray[tPlaceKey] onto tInOrder
+		if the number of elements in tInOrder >= 128 then
+			push tInOrder onto tInOrderDone
+			put [] into tInOrder
+		end if
+	end repeat
+	if tSequence then
+		return joinedList(tInOrderDone, tInOrder)
+	end if
 	variable tPairs as List
 	put [] into tPairs
+	variable tPairsDone as List
+	put [] into tPairsDone
 	variable tKey as String
 	repeat for each key tKey in tArray
 		variable tNumber as optional Number
 		put tKey parsed as number into tNumber
 		if tNumber is not nothing then
-			push [tNumber, tKey] onto tPairs
+			pushOnto(tPairsDone, tPairs, [tNumber, tKey])
 		end if
 	end repeat
+	put joinedList(tPairsDone, tPairs) into tPairs
 	sort tPairs using handler comparePairs
 	variable tList as List
 	put [] into tList
+	variable tListDone as List
+	put [] into tListDone
 	variable tPair as List
 	repeat for each element tPair in tPairs
 		variable tPairKey as String
 		put tPair[2] into tPairKey
-		push tArray[tPairKey] onto tList
+		pushOnto(tListDone, tList, tArray[tPairKey])
 	end repeat
-	return tList
+	return joinedList(tListDone, tList)
+end handler
+
+-- Whether the rows can be kept as they came: every one an array, with
+-- nothing in it that normalRows would change.
+private handler rowsAreClean(in pRows as List) returns Boolean
+	variable tElement as optional any
+	repeat for each element tElement in pRows
+		if not (tElement is an array) then
+			return false
+		end if
+		variable tRow as Array
+		put tElement into tRow
+		if "children" is among the keys of tRow or "expanded" is among the keys of tRow or kSelKey is among the keys of tRow then
+			return false
+		end if
+	end repeat
+	return true
 end handler
 
 -- The rows as the grid keeps them: a list of arrays, the children too.
 private handler normalRows(in pValue as optional any) returns List
+	variable tSource as List
+	put listOf(pValue) into tSource
+	put rowsAreClean(tSource) into mCameClean
+	if mCameClean then
+		return tSource
+	end if
 	variable tRows as List
 	put [] into tRows
+	variable tRowsDone as List
+	put [] into tRowsDone
 	variable tElement as optional any
-	repeat for each element tElement in listOf(pValue)
+	repeat for each element tElement in tSource
 		variable tRow as Array
 		put the empty array into tRow
 		if tElement is an array then
@@ -3984,9 +4130,11 @@ private handler normalRows(in pValue as optional any) returns List
 		else if tElement is a number then
 			put tElement into tRow["label"]
 		end if
-		push tRow onto tRows
+		pushOnto(tRowsDone, tRows, tRow)
 	end repeat
-	return tRows
+	-- said last, after the calls for the children of rows have had their say
+	put false into mCameClean
+	return joinedList(tRowsDone, tRows)
 end handler
 
 private handler childrenOf(in pRow as Array) returns List
@@ -4000,12 +4148,69 @@ private handler childrenOf(in pRow as Array) returns List
 	return []
 end handler
 
+-- Whether a row has children, which makes the grid a tree.
+private handler anyChildren(in pRows as List) returns Boolean
+	variable tRow as Array
+	repeat for each element tRow in pRows
+		if "children" is among the keys of tRow then
+			if the number of elements in childrenOf(tRow) > 0 then
+				return true
+			end if
+		end if
+	end repeat
+	return false
+end handler
+
+private handler hasIDColumn() returns Boolean
+	variable tColumn as Array
+	repeat for each element tColumn in mColumns
+		if stringOf(tColumn, "name") is kIDKey then
+			return true
+		end if
+	end repeat
+	return mSortColumn is kIDKey
+end handler
+
+-- The row showing at pIndex: its path, level, the row itself, whether it has
+-- children and whether it is open.
+private handler entryAt(in pIndex as Number) returns Array
+	if not mFlatLazy then
+		return mFlat[pIndex]
+	end if
+	variable tEntry as Array
+	put the empty array into tEntry
+	put wholeString(pIndex) into tEntry["path"]
+	put 0 into tEntry["level"]
+	put mRows[pIndex] into tEntry["row"]
+	put false into tEntry["kids"]
+	put false into tEntry["open"]
+	return tEntry
+end handler
+
 -- Rebuilds the list of rows that are showing.
 private handler flattenRows() returns nothing
-	ensureIDs()
+	-- a column that shows the ids needs them now
+	if mIDsDirty and hasIDColumn() then
+		put false into mIDsDirty
+		variable tIgnored as Boolean
+		put ensureIDs() into tIgnored
+	end if
 	put [] into mFlat
+	put [] into mFlatDone
 	put false into mIsTree
-	flattenInto(mRows, "", 0)
+	if mMaybeTree then
+		put anyChildren(mRows) into mMaybeTree
+	end if
+	if mMaybeTree then
+		put false into mFlatLazy
+		flattenInto(mRows, "", 0)
+		put joinedList(mFlatDone, mFlat) into mFlat
+		put [] into mFlatDone
+		put the number of elements in mFlat into mFlatCount
+	else
+		put true into mFlatLazy
+		put the number of elements in mRows into mFlatCount
+	end if
 	put 0 into mHoverRow
 	put true into mDirty
 	redraw all
@@ -4027,7 +4232,7 @@ private handler flattenInto(in pRows as List, in pPrefix as String, in pLevel as
 		put tRow into tEntry["row"]
 		put the number of elements in tKids > 0 into tEntry["kids"]
 		put tOpen into tEntry["open"]
-		push tEntry onto mFlat
+		pushOnto(mFlatDone, mFlat, tEntry)
 		if the number of elements in tKids > 0 then
 			put true into mIsTree
 			if tOpen then
@@ -4105,6 +4310,10 @@ private handler setRowValue(in pPath as String, in pKey as String, in pValue as 
 		return
 	end if
 	put rowsWithValue(mRows, tNumbers, 1, pKey, pValue) into mRows
+	if pKey is kIDKey or pKey is "children" then
+		put true into mIDsDirty
+		put true into mMaybeTree
+	end if
 	flattenRows()
 	clampScroll()
 end handler
@@ -4212,6 +4421,7 @@ private handler sortRows() returns nothing
 		put pathList(tPath) into tNumbers
 		if the number of elements in tNumbers > 0 then
 			put rowsWithValue(mRows, tNumbers, 1, kSelKey, true) into mRows
+			put true into mMarked
 		end if
 	end repeat
 
@@ -4225,7 +4435,10 @@ private handler sortRows() returns nothing
 
 	put sortedRows(mRows) into mRows
 	put the empty array into mSelected
-	put unmarkedRows(mRows, "") into mRows
+	if mMarked then
+		put unmarkedRows(mRows, "") into mRows
+		put false into mMarked
+	end if
 	put 0 into mAnchor
 	flattenRows()
 end handler
@@ -4255,12 +4468,29 @@ private handler sortedRows(in pRows as List) returns List
 	put the number of elements in pRows into tCount
 	variable tOrder as List
 	put [] into tOrder
+	variable tOrderDone as List
+	put [] into tOrderDone
 	variable tIndex as Number
 	variable tRow as Array
 
 	if mSortNumeric then
 		variable tPairs as List
 		put [] into tPairs
+		variable tPairsDone as List
+		put [] into tPairsDone
+		variable tJoined as List
+		put [] into tJoined
+		variable tJoinedDone as List
+		put [] into tJoinedDone
+		variable tWhole as Boolean
+		put true into tWhole
+		variable tSpan as Number
+		put 1 into tSpan
+		repeat while tSpan <= tCount
+			put tSpan * 10 into tSpan
+		end repeat
+		variable tLimit as Number
+		put the floor of (4000000 * 1000000000 / tSpan) into tLimit
 		repeat with tIndex from 1 up to tCount
 			put pRows[tIndex] into tRow
 			variable tValue as Number
@@ -4268,31 +4498,53 @@ private handler sortedRows(in pRows as List) returns List
 			if boolIn(tRow, mSortColumn, false) then
 				put 1 into tValue
 			end if
-			push [tValue, tIndex] onto tPairs
+			pushOnto(tPairsDone, tPairs, [tValue, tIndex])
+			if tWhole then
+				if tValue is not the floor of tValue or tValue > tLimit or tValue < -tLimit then
+					put false into tWhole
+				else
+					pushOnto(tJoinedDone, tJoined, tValue * tSpan + tIndex)
+				end if
+			end if
 		end repeat
-		sort tPairs using handler comparePairs
-		variable tPair as List
-		repeat for each element tPair in tPairs
-			push tPair[2] onto tOrder
-		end repeat
+		if tWhole then
+			-- whole numbers: value and row number in one number, sorted by the engine
+			put joinedList(tJoinedDone, tJoined) into tJoined
+			sort tJoined in ascending numeric order
+			variable tBoth as Number
+			repeat for each element tBoth in tJoined
+				pushOnto(tOrderDone, tOrder, tBoth - tSpan * the floor of (tBoth / tSpan))
+			end repeat
+		else
+			put joinedList(tPairsDone, tPairs) into tPairs
+			sort tPairs using handler comparePairs
+			variable tPair as List
+			repeat for each element tPair in tPairs
+				pushOnto(tOrderDone, tOrder, tPair[2])
+			end repeat
+		end if
 	else
 		-- each key with its row number after it, so the text sort carries the number along
 		variable tKeys as List
 		put [] into tKeys
+		variable tKeysDone as List
+		put [] into tKeysDone
 		repeat with tIndex from 1 up to tCount
 			put pRows[tIndex] into tRow
-			push the lower of stringOf(tRow, mSortColumn) & "\u{1}" & paddedNumber(tIndex) onto tKeys
+			pushOnto(tKeysDone, tKeys, the lower of stringOf(tRow, mSortColumn) & "\u{1}" & sortTag(tIndex))
 		end repeat
+		put joinedList(tKeysDone, tKeys) into tKeys
 		sort tKeys in ascending text order
 		variable tKey as String
 		repeat for each element tKey in tKeys
 			variable tTail as optional Number
 			put (char -9 to -1 of tKey) parsed as number into tTail
 			if tTail is not nothing then
-				push tTail onto tOrder
+				pushOnto(tOrderDone, tOrder, tTail)
 			end if
 		end repeat
 	end if
+	put joinedList(tOrderDone, tOrder) into tOrder
 
 	if mSortDescending then
 		reverse tOrder
@@ -4300,21 +4552,25 @@ private handler sortedRows(in pRows as List) returns List
 
 	variable tSorted as List
 	put [] into tSorted
+	variable tSortedDone as List
+	put [] into tSortedDone
 	variable tNumber as Number
 	repeat for each element tNumber in tOrder
 		put pRows[tNumber] into tRow
 		if "children" is among the keys of tRow then
 			put sortedRows(childrenOf(tRow)) into tRow["children"]
 		end if
-		push tRow onto tSorted
+		pushOnto(tSortedDone, tSorted, tRow)
 	end repeat
-	return tSorted
+	return joinedList(tSortedDone, tSorted)
 end handler
 
 -- Takes the selection marks off again, noting the paths of the rows that had one.
 private handler unmarkedRows(in pRows as List, in pPrefix as String) returns List
 	variable tRows as List
 	put [] into tRows
+	variable tRowsDone as List
+	put [] into tRowsDone
 	variable tIndex as Number
 	repeat with tIndex from 1 up to the number of elements in pRows
 		variable tRow as Array
@@ -4326,9 +4582,9 @@ private handler unmarkedRows(in pRows as List, in pPrefix as String) returns Lis
 		if "children" is among the keys of tRow then
 			put unmarkedRows(childrenOf(tRow), pPrefix & wholeString(tIndex) & ".") into tRow["children"]
 		end if
-		push tRow onto tRows
+		pushOnto(tRowsDone, tRows, tRow)
 	end repeat
-	return tRows
+	return joinedList(tRowsDone, tRows)
 end handler
 
 --------------------------------------------------------------------------------
@@ -4403,7 +4659,7 @@ end handler
 -- Puts a field over the cell of the row pIndex of mFlat in the column pColumn.
 private handler beginEdit(in pIndex as Number, in pColumn as Number) returns nothing
 	endEdit(true)
-	if mLayout is not "table" or pIndex < 1 or pIndex > the number of elements in mFlat then
+	if mLayout is not "table" or pIndex < 1 or pIndex > mFlatCount then
 		return
 	end if
 	if mDirty then
@@ -4419,7 +4675,7 @@ private handler beginEdit(in pIndex as Number, in pColumn as Number) returns not
 	redraw all
 
 	variable tEntry as Array
-	put mFlat[pIndex] into tEntry
+	put entryAt(pIndex) into tEntry
 	variable tRow as Array
 	put tEntry["row"] into tRow
 	variable tColumn as Array
@@ -4551,14 +4807,7 @@ private handler setEditCell(in pValue as String) returns nothing
 	put 0 into tRowIndex
 	put 0 into tColumnIndex
 	variable tIndex as Number
-	repeat with tIndex from 1 up to the number of elements in mFlat
-		variable tEntry as Array
-		put mFlat[tIndex] into tEntry
-		if tEntry["path"] is tPath then
-			put tIndex into tRowIndex
-			exit repeat
-		end if
-	end repeat
+	put flatIndexOf(tPath) into tRowIndex
 	repeat with tIndex from 1 up to the number of elements in mColumns
 		variable tColumn as Array
 		put mColumns[tIndex] into tColumn
@@ -4623,13 +4872,7 @@ private handler applyEditAndMove(in pText as String, in pForward as Boolean) ret
 	put 0 into tColumnIndex
 	variable tIndex as Number
 	variable tEntry as Array
-	repeat with tIndex from 1 up to the number of elements in mFlat
-		put mFlat[tIndex] into tEntry
-		if tEntry["path"] is tPath then
-			put tIndex into tRowIndex
-			exit repeat
-		end if
-	end repeat
+	put flatIndexOf(tPath) into tRowIndex
 	variable tColumnCount as Number
 	put the number of elements in mColumns into tColumnCount
 	repeat with tIndex from 1 up to tColumnCount
@@ -4651,7 +4894,7 @@ private handler applyEditAndMove(in pText as String, in pForward as Boolean) ret
 	end if
 	-- at most once round every cell
 	variable tTries as Number
-	repeat with tTries from 1 up to tColumnCount * the number of elements in mFlat
+	repeat with tTries from 1 up to tColumnCount * mFlatCount
 		add tStep to tColumnIndex
 		if tColumnIndex > tColumnCount then
 			put 1 into tColumnIndex
@@ -4660,11 +4903,11 @@ private handler applyEditAndMove(in pText as String, in pForward as Boolean) ret
 			put tColumnCount into tColumnIndex
 			subtract 1 from tRowIndex
 		end if
-		if tRowIndex < 1 or tRowIndex > the number of elements in mFlat then
+		if tRowIndex < 1 or tRowIndex > mFlatCount then
 			return
 		end if
 		if canEditColumn(tColumnIndex) then
-			put mFlat[tRowIndex] into tEntry
+			put entryAt(tRowIndex) into tEntry
 			variable tRow as Array
 			put tEntry["row"] into tRow
 			if boolIn(tRow, "enabled", true) and not boolIn(tRow, "separator", false) then
@@ -4690,12 +4933,34 @@ private handler hasChanged() returns nothing
 end handler
 
 private handler getGridData() returns List
+	needIDs()
 	return mRows
 end handler
 
+-- An array keyed 1 to n is turned into a list by the engine when it is set
+-- as gridRowList, which is far faster than walking its keys here. So the rows
+-- go through a few lines of script that set gridRowList. The engine refuses
+-- an array with any other keys; the script then renumbers it (the keys that
+-- are numbers in their order, the others left out) and sets that.
+constant kSetRowsScript is "local tData, tKeys, tNew, tKey, tNext, tError\nput param(1) into tData\ntry\n   set the gridRowList of me to tData\n   return empty\ncatch tError\nend try\nput the keys of tData into tKeys\nfilter lines of tKeys with regex pattern \q^-?([0-9]+[.]?[0-9]*|[.][0-9]+)$\q\nsort lines of tKeys numeric\nput 0 into tNext\nrepeat for each line tKey in tKeys\n   add 1 to tNext\n   put tData[tKey] into tNew[tNext]\nend repeat\nset the gridRowList of me to tNew"
+
 private handler setGridData(in pValue as optional any) returns nothing
+	if pValue is an array then
+		execute script kSetRowsScript with [pValue]
+		return
+	end if
+	if pValue is a list then
+		setGridRowList(pValue)
+	else
+		setGridRowList([])
+	end if
+end handler
+
+private handler setGridRowList(in pValue as optional List) returns nothing
 	endEdit(false)
 	put normalRows(pValue) into mRows
+	put true into mIDsDirty
+	put not mCameClean into mMaybeTree
 	if mAutoColumns then
 		makeColumnsFromRows()
 	end if
@@ -4710,8 +4975,13 @@ private handler setGridData(in pValue as optional any) returns nothing
 end handler
 
 private handler getGridText() returns String
+	if hasIDColumn() then
+		needIDs()
+	end if
 	variable tLines as List
 	put [] into tLines
+	variable tLinesDone as List
+	put [] into tLinesDone
 	variable tRow as Array
 	repeat for each element tRow in mRows
 		variable tCells as List
@@ -4722,8 +4992,9 @@ private handler getGridText() returns String
 		end repeat
 		variable tLine as String
 		combine tCells with "\t" into tLine
-		push tLine onto tLines
+		pushOnto(tLinesDone, tLines, tLine)
 	end repeat
+	put joinedList(tLinesDone, tLines) into tLines
 	variable tText as String
 	combine tLines with "\n" into tText
 	return tText
@@ -4752,6 +5023,8 @@ private handler setGridText(in pValue as String) returns nothing
 
 	variable tRows as List
 	put [] into tRows
+	variable tRowsDone as List
+	put [] into tRowsDone
 	repeat for each element tLine in tLines
 		split tLine by "\t" into tCells
 		variable tRow as Array
@@ -4762,9 +5035,11 @@ private handler setGridText(in pValue as String) returns nothing
 			put mColumns[tIndex] into tColumn
 			put tCells[tIndex] into tRow[stringOf(tColumn, "name")]
 		end repeat
-		push tRow onto tRows
+		pushOnto(tRowsDone, tRows, tRow)
 	end repeat
-	put tRows into mRows
+	put joinedList(tRowsDone, tRows) into mRows
+	put true into mIDsDirty
+	put true into mMaybeTree
 	put the empty array into mSelected
 	put 0 into mAnchor
 	flattenRows()
@@ -4809,6 +5084,8 @@ private handler setGridColumns(in pValue as optional any) returns nothing
 			put stringOf(tColumn, "name") into tNewName
 			if tOldName is not tNewName and not (tNewNames contains ("," & tOldName & ",")) and not (tOldNames contains ("," & tNewName & ",")) then
 				put rowsWithKeyRenamed(mRows, tOldName, tNewName) into mRows
+				put true into mIDsDirty
+				put true into mMaybeTree
 				if mSortColumn is tOldName then
 					put tNewName into mSortColumn
 				end if
@@ -4831,6 +5108,8 @@ end handler
 private handler rowsWithKeyRenamed(in pRows as List, in pOld as String, in pNew as String) returns List
 	variable tRows as List
 	put [] into tRows
+	variable tRowsDone as List
+	put [] into tRowsDone
 	variable tRow as Array
 	repeat for each element tRow in pRows
 		if pOld is among the keys of tRow then
@@ -4840,9 +5119,9 @@ private handler rowsWithKeyRenamed(in pRows as List, in pOld as String, in pNew 
 		if "children" is among the keys of tRow then
 			put rowsWithKeyRenamed(childrenOf(tRow), pOld, pNew) into tRow["children"]
 		end if
-		push tRow onto tRows
+		pushOnto(tRowsDone, tRows, tRow)
 	end repeat
-	return tRows
+	return joinedList(tRowsDone, tRows)
 end handler
 
 private handler columnValues(in pKey as String) returns String
@@ -4892,6 +5171,8 @@ private handler setColumnNames(in pValue as String) returns nothing
 	-- text already put in by position keeps its place under the new names
 	if the number of elements in tColumns is the number of elements in mColumns then
 		put renamedRows(mRows, tColumns) into mRows
+		put true into mIDsDirty
+		put true into mMaybeTree
 	end if
 	put tColumns into mColumns
 	put the number of elements in mColumns is 0 into mAutoColumns
@@ -4902,6 +5183,8 @@ end handler
 private handler renamedRows(in pRows as List, in pColumns as List) returns List
 	variable tRows as List
 	put [] into tRows
+	variable tRowsDone as List
+	put [] into tRowsDone
 	variable tRow as Array
 	repeat for each element tRow in pRows
 		variable tNew as Array
@@ -4925,9 +5208,9 @@ private handler renamedRows(in pRows as List, in pColumns as List) returns List
 		if "children" is among the keys of tNew then
 			put renamedRows(childrenOf(tNew), pColumns) into tNew["children"]
 		end if
-		push tNew onto tRows
+		pushOnto(tRowsDone, tRows, tNew)
 	end repeat
-	return tRows
+	return joinedList(tRowsDone, tRows)
 end handler
 
 private handler getColumnLabels() returns String
@@ -5003,13 +5286,34 @@ private handler getHilitedRow() returns String
 	put the empty array into tSeen
 	variable tEntry as Array
 	variable tPath as String
-	repeat for each element tEntry in mFlat
-		put tEntry["path"] into tPath
-		if tPath is among the keys of mSelected then
-			push tPath onto tPaths
-			put true into tSeen[tPath]
-		end if
-	end repeat
+	if mFlatLazy then
+		-- the paths are row numbers: in their order
+		variable tNumbers as List
+		put [] into tNumbers
+		repeat for each key tPath in mSelected
+			variable tNumber as optional Number
+			put tPath parsed as number into tNumber
+			if tNumber is not nothing then
+				push tNumber onto tNumbers
+			end if
+		end repeat
+		sort tNumbers in ascending numeric order
+		variable tEach as Number
+		repeat for each element tEach in tNumbers
+			push wholeString(tEach) onto tPaths
+			put true into tSeen[wholeString(tEach)]
+		end repeat
+	else
+		variable tIndex as Number
+		repeat with tIndex from 1 up to mFlatCount
+			put entryAt(tIndex) into tEntry
+			put tEntry["path"] into tPath
+			if tPath is among the keys of mSelected then
+				push tPath onto tPaths
+				put true into tSeen[tPath]
+			end if
+		end repeat
+	end if
 	-- rows inside a collapsed row
 	repeat for each key tPath in mSelected
 		if not (tPath is among the keys of tSeen) then
@@ -5045,17 +5349,33 @@ private handler setHilitedRow(in pValue as String) returns nothing
 	selectPaths(pValue)
 	-- bring the first of them into view
 	variable tIndex as Number
-	repeat with tIndex from 1 up to the number of elements in mFlat
-		variable tEntry as Array
-		put mFlat[tIndex] into tEntry
-		variable tPath as String
-		put tEntry["path"] into tPath
-		if tPath is among the keys of mSelected then
-			put tIndex into mAnchor
-			scrollIntoView(tIndex)
-			exit repeat
+	if mFlatLazy then
+		variable tFirst as Number
+		put 0 into tFirst
+		variable tKey as String
+		repeat for each key tKey in mSelected
+			put flatIndexOf(tKey) into tIndex
+			if tIndex > 0 and (tFirst is 0 or tIndex < tFirst) then
+				put tIndex into tFirst
+			end if
+		end repeat
+		if tFirst > 0 then
+			put tFirst into mAnchor
+			scrollIntoView(tFirst)
 		end if
-	end repeat
+	else
+		repeat with tIndex from 1 up to mFlatCount
+			variable tEntry as Array
+			put entryAt(tIndex) into tEntry
+			variable tPath as String
+			put tEntry["path"] into tPath
+			if tPath is among the keys of mSelected then
+				put tIndex into mAnchor
+				scrollIntoView(tIndex)
+				exit repeat
+			end if
+		end repeat
+	end if
 	redraw all
 end handler
 
@@ -5084,6 +5404,7 @@ private handler scrollIntoView(in pIndex as Number) returns nothing
 end handler
 
 private handler getHilitedData() returns List
+	needIDs()
 	variable tRows as List
 	put [] into tRows
 	variable tParts as List
@@ -5144,6 +5465,7 @@ private handler markSelection() returns nothing
 		put pathList(tPath) into tNumbers
 		if the number of elements in tNumbers > 0 then
 			put rowsWithValue(mRows, tNumbers, 1, kSelKey, true) into mRows
+			put true into mMarked
 		end if
 	end repeat
 end handler
@@ -5151,7 +5473,10 @@ end handler
 -- After the rows changed: the selection back on its rows, and the rest.
 private handler rowsChanged(in pSort as Boolean) returns nothing
 	put the empty array into mSelected
-	put unmarkedRows(mRows, "") into mRows
+	if mMarked then
+		put unmarkedRows(mRows, "") into mRows
+		put false into mMarked
+	end if
 	put 0 into mAnchor
 	if mAutoColumns and the number of elements in mColumns is 0 then
 		makeColumnsFromRows()
@@ -5194,20 +5519,16 @@ private handler rowsWithRow(in pRows as List, in pPath as List, in pDepth as Num
 	else if tNumber > tCount then
 		return pRows
 	end if
-	repeat with tIndex from 1 up to tCount
-		if tIndex is tNumber then
-			if pMode is "insert" then
-				push pRow onto tRows
-				push pRows[tIndex] onto tRows
-			else if pMode is "set" then
-				push pRow onto tRows
-			end if
-		else
-			push pRows[tIndex] onto tRows
-		end if
-	end repeat
-	if pMode is "insert" and tNumber is tCount + 1 then
+	-- one copy of the list each, not one for every row
+	put pRows into tRows
+	if pMode is "set" then
+		put pRow into tRows[tNumber]
+	else if pMode is "delete" then
+		delete element tNumber of tRows
+	else if tNumber is tCount + 1 then
 		push pRow onto tRows
+	else
+		splice [pRow] before element tNumber of tRows
 	end if
 	return tRows
 end handler
@@ -5232,6 +5553,11 @@ private handler insertRowAt(in pPath as String, in pValue as optional any) retur
 	markSelection()
 	variable tNew as Array
 	put normalRow(pValue) into tNew
+	needIDs()
+	if "children" is among the keys of tNew then
+		put true into mIDsDirty
+		put true into mMaybeTree
+	end if
 	if mNextID < 1 then
 		put 1 into mNextID
 	end if
@@ -5316,14 +5642,7 @@ private handler setScrollToRow(in pValue as String) returns nothing
 	variable tIndex as Number
 	variable tFound as Number
 	put 0 into tFound
-	repeat with tIndex from 1 up to the number of elements in mFlat
-		variable tEntry as Array
-		put mFlat[tIndex] into tEntry
-		if tEntry["path"] is tWanted then
-			put tIndex into tFound
-			exit repeat
-		end if
-	end repeat
+	put flatIndexOf(tWanted) into tFound
 	if tFound is 0 then
 		return
 	end if
@@ -5353,6 +5672,7 @@ private handler setScrollToRow(in pValue as String) returns nothing
 end handler
 
 public handler GetRowDataOfElement(in pPath as List) returns optional any
+	needIDs()
 	variable tRow as optional Array
 	put rowAtPath(pathOfElements(pPath)) into tRow
 	if tRow is nothing then
@@ -5362,6 +5682,7 @@ public handler GetRowDataOfElement(in pPath as List) returns optional any
 end handler
 
 public handler SetRowDataOfElement(in pPath as List, in pValue as optional any) returns nothing
+	needIDs()
 	variable tPath as String
 	put pathOfElements(pPath) into tPath
 	variable tOld as optional Array
@@ -5381,9 +5702,14 @@ public handler SetRowDataOfElement(in pPath as List, in pValue as optional any) 
 	if kIDKey is among the keys of tOld then
 		put tOld[kIDKey] into tRow[kIDKey]
 	end if
+	if "children" is among the keys of tRow then
+		put true into mIDsDirty
+		put true into mMaybeTree
+	end if
 	markSelection()
 	if tPath is among the keys of mSelected then
 		put true into tRow[kSelKey]
+		put true into mMarked
 	end if
 	put rowsWithRow(mRows, pathList(tPath), 1, "set", tRow) into mRows
 	rowsChanged(false)
@@ -5417,6 +5743,9 @@ public handler GetCellValueOfElement(in pPath as List) returns optional any
 	variable tPath as String
 	variable tName as String
 	cellOfElements(pPath, tPath, tName)
+	if tName is kIDKey then
+		needIDs()
+	end if
 	variable tRow as optional Array
 	put rowAtPath(tPath) into tRow
 	if tRow is nothing or tName is "" or not (tName is among the keys of tRow) then
@@ -5478,33 +5807,95 @@ private handler highestID(in pRows as List) returns Number
 	return tHighest
 end handler
 
+-- mSeenIDs holds only the ids that more than one row carries (see ensureIDs):
+-- false until the first row with it has gone by, which keeps it.
 private handler rowsWithIDs(in pRows as List) returns List
 	variable tRows as List
 	put [] into tRows
+	variable tRowsDone as List
+	put [] into tRowsDone
 	variable tRow as Array
 	repeat for each element tRow in pRows
 		variable tID as Number
 		put idOf(tRow) into tID
-		if tID is 0 or wholeString(tID) is among the keys of mSeenIDs then
+		if tID is 0 then
 			put mNextID into tID
 			add 1 to mNextID
+		else if wholeString(tID) is among the keys of mSeenIDs then
+			if mSeenIDs[wholeString(tID)] then
+				put mNextID into tID
+				add 1 to mNextID
+			else
+				put true into mSeenIDs[wholeString(tID)]
+			end if
 		end if
 		put tID into tRow[kIDKey]
-		put true into mSeenIDs[wholeString(tID)]
 		if "children" is among the keys of tRow then
 			put rowsWithIDs(childrenOf(tRow)) into tRow["children"]
 		end if
-		push tRow onto tRows
+		pushOnto(tRowsDone, tRows, tRow)
 	end repeat
-	return tRows
+	return joinedList(tRowsDone, tRows)
+end handler
+
+-- The id of every row, 0 for a row with none, the children too.
+private handler idNumbersInto(in pRows as List, inout xDone as List, inout xPiece as List) returns nothing
+	variable tRow as Array
+	repeat for each element tRow in pRows
+		pushOnto(xDone, xPiece, idOf(tRow))
+		if "children" is among the keys of tRow then
+			idNumbersInto(childrenOf(tRow), xDone, xPiece)
+		end if
+	end repeat
 end handler
 
 -- Gives every row that has none an id; of two rows with one id the later gets a new one.
-private handler ensureIDs() returns nothing
-	put maxOf(maxOf(mNextID, 1), highestID(mRows) + 1) into mNextID
+-- The ids are sorted to find the highest, the missing and the doubled ones
+-- (an array of every id would be copied whole each time one is added). The
+-- rows are only rebuilt when a row has no id or shares one.
+private handler ensureIDs() returns Boolean
+	variable tIDs as List
+	put [] into tIDs
+	variable tIDsDone as List
+	put [] into tIDsDone
+	idNumbersInto(mRows, tIDsDone, tIDs)
+	put joinedList(tIDsDone, tIDs) into tIDs
+	sort tIDs in ascending numeric order
 	put the empty array into mSeenIDs
-	put rowsWithIDs(mRows) into mRows
+	variable tMissing as Boolean
+	put false into tMissing
+	variable tLast as Number
+	put -1 into tLast
+	variable tID as Number
+	repeat for each element tID in tIDs
+		if tID is 0 then
+			put true into tMissing
+		else if tID is tLast then
+			put false into mSeenIDs[wholeString(tID)]
+		end if
+		put tID into tLast
+	end repeat
+	put maxOf(maxOf(mNextID, 1), tLast + 1) into mNextID
+	variable tChanged as Boolean
+	put false into tChanged
+	if tMissing or the number of elements in the keys of mSeenIDs > 0 then
+		put rowsWithIDs(mRows) into mRows
+		put true into tChanged
+	end if
 	put the empty array into mSeenIDs
+	return tChanged
+end handler
+
+-- The rows get their ids when something is about to read them, not on every
+-- change: mIDsDirty is set wherever rows come in from outside.
+private handler needIDs() returns nothing
+	if not mIDsDirty then
+		return
+	end if
+	put false into mIDsDirty
+	if ensureIDs() and not mFlatLazy then
+		flattenRows()
+	end if
 end handler
 
 -- The path of the row with an id, "" if there is none.
@@ -5528,6 +5919,7 @@ private handler pathInRows(in pRows as List, in pID as Number, in pPrefix as Str
 end handler
 
 private handler pathOfID(in pText as String) returns String
+	needIDs()
 	variable tID as optional Number
 	put trimmedText(pText) parsed as number into tID
 	if tID is nothing or tID < 1 then
@@ -5563,6 +5955,7 @@ public handler GetRowOfIDOfElement(in pPath as List) returns String
 end handler
 
 public handler GetIdOfRowOfElement(in pPath as List) returns String
+	needIDs()
 	variable tRow as optional Array
 	put rowAtPath(pathOfElements(pPath)) into tRow
 	if tRow is nothing or idOf(tRow) is 0 then
@@ -5619,6 +6012,7 @@ public handler SetCellValueOfIDOfElement(in pPath as List, in pValue as optional
 end handler
 
 private handler getHilitedID() returns String
+	needIDs()
 	variable tPaths as List
 	split getHilitedRow() by "," into tPaths
 	variable tIDs as List
@@ -5640,20 +6034,24 @@ private handler setHilitedID(in pValue as String) returns nothing
 	setHilitedRow(pathsOfIDs(pValue))
 end handler
 
-private handler idsInto(in pRows as List, inout xIDs as List) returns nothing
+private handler idsInto(in pRows as List, inout xDone as List, inout xIDs as List) returns nothing
 	variable tRow as Array
 	repeat for each element tRow in pRows
-		push wholeString(idOf(tRow)) onto xIDs
+		pushOnto(xDone, xIDs, wholeString(idOf(tRow)))
 		if "children" is among the keys of tRow then
-			idsInto(childrenOf(tRow), xIDs)
+			idsInto(childrenOf(tRow), xDone, xIDs)
 		end if
 	end repeat
 end handler
 
 private handler getRowIDs() returns String
+	needIDs()
 	variable tIDs as List
 	put [] into tIDs
-	idsInto(mRows, tIDs)
+	variable tIDsDone as List
+	put [] into tIDsDone
+	idsInto(mRows, tIDsDone, tIDs)
+	put joinedList(tIDsDone, tIDs) into tIDs
 	variable tText as String
 	combine tIDs with "," into tText
 	return tText
@@ -6016,7 +6414,7 @@ private handler getFormattedHeight() returns Number
 	if mLayout is "strip" then
 		return my height
 	end if
-	return headerSpace() + the number of elements in mFlat * mRowHeight
+	return headerSpace() + mFlatCount * mRowHeight
 end handler
 
 private handler getFormattedWidth() returns Number
@@ -6024,14 +6422,17 @@ private handler getFormattedWidth() returns Number
 		layoutGrid()
 	end if
 	if mLayout is "strip" then
-		return the floor of (the number of elements in mFlat * stripItemWidth() + 0.5)
+		return the floor of (mFlatCount * stripItemWidth() + 0.5)
 	end if
 	return the floor of (mContentWidth + 0.5)
 end handler
 
 private handler flatPath(in pIndex as Number) returns String
+	if mFlatLazy then
+		return wholeString(pIndex)
+	end if
 	variable tEntry as Array
-	put mFlat[pIndex] into tEntry
+	put entryAt(pIndex) into tEntry
 	variable tPath as String
 	put tEntry["path"] into tPath
 	return tPath
@@ -6042,7 +6443,7 @@ private handler getVisibleRows() returns String
 		layoutGrid()
 	end if
 	variable tCount as Number
-	put the number of elements in mFlat into tCount
+	put mFlatCount into tCount
 	if tCount is 0 then
 		return ""
 	end if
@@ -6066,8 +6467,17 @@ end handler
 
 -- The place among the rows shown of the row at a path; 0 if it is not shown.
 private handler flatIndexOf(in pPath as String) returns Number
+	if mFlatLazy then
+		-- the path of a row is its number
+		variable tNumber as optional Number
+		put pPath parsed as number into tNumber
+		if tNumber is nothing or tNumber < 1 or tNumber > mFlatCount or tNumber is not the floor of tNumber then
+			return 0
+		end if
+		return tNumber
+	end if
 	variable tIndex as Number
-	repeat with tIndex from 1 up to the number of elements in mFlat
+	repeat with tIndex from 1 up to mFlatCount
 		if flatPath(tIndex) is pPath then
 			return tIndex
 		end if
@@ -6124,13 +6534,13 @@ private handler setSelectAll(in pValue as Boolean) returns nothing
 	put 0 into mAnchor
 	if pValue then
 		variable tIndex as Number
-		repeat with tIndex from 1 up to the number of elements in mFlat
+		repeat with tIndex from 1 up to mFlatCount
 			put true into mSelected[flatPath(tIndex)]
 			if not mMultiHilite then
 				exit repeat
 			end if
 		end repeat
-		if the number of elements in mFlat > 0 then
+		if mFlatCount > 0 then
 			put 1 into mAnchor
 		end if
 	end if
@@ -6195,10 +6605,14 @@ public handler GetFindRowOfElement(in pPath as List) returns String
 		put elementText(pPath[1]) into tName
 		put valueText(pPath[tCount]) into tValue
 	end if
+	if tName is kIDKey then
+		needIDs()
+	end if
 	return findInRows(mRows, tName, the lower of tValue, "")
 end handler
 
 public handler GetFindIDOfElement(in pPath as List) returns String
+	needIDs()
 	variable tPath as String
 	put GetFindRowOfElement(pPath) into tPath
 	if tPath is "" then
@@ -6229,6 +6643,10 @@ private handler setAddText(in pValue as String) returns nothing
 		put false into mAutoColumns
 	end if
 	markSelection()
+	variable tAdded as List
+	put [] into tAdded
+	variable tAddedDone as List
+	put [] into tAddedDone
 	repeat for each element tLine in tLines
 		split tLine by "\t" into tCells
 		variable tRow as Array
@@ -6239,12 +6657,21 @@ private handler setAddText(in pValue as String) returns nothing
 			put mColumns[tIndex] into tColumn
 			put tCells[tIndex] into tRow[stringOf(tColumn, "name")]
 		end repeat
-		push tRow onto mRows
+		pushOnto(tAddedDone, tAdded, tRow)
 	end repeat
+	put joinedList(tAddedDone, tAdded) into tAdded
+	put true into mIDsDirty
+	put true into mMaybeTree
+	if the number of elements in mRows is 0 then
+		put tAdded into mRows
+	else if the number of elements in tAdded > 0 then
+		splice tAdded after element (the number of elements in mRows) of mRows
+	end if
 	rowsChanged(true)
 end handler
 
 private handler getEditID() returns String
+	needIDs()
 	if mEditPath is "" then
 		return ""
 	end if
@@ -6580,6 +7007,13 @@ private handler maxOf(in pLeft as Number, in pRight as Number) returns Number
 end handler
 
 -- pValue as nine digits, so that numbers sort in order as text.
+-- A row number as nine characters that sort as text.
+private handler sortTag(in pValue as Number) returns String
+	variable tText as String
+	put "00000000" & wholeString(pValue) into tText
+	return char -9 to -1 of tText
+end handler
+
 private handler paddedNumber(in pValue as Number) returns String
 	variable tString as String
 	put wholeString(pValue) into tString
