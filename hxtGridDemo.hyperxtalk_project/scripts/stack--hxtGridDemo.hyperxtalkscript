@@ -1,0 +1,302 @@
+-- HyperXTalk: stack "hxtGridDemo"
+-- A demo of the grid widget: a table, a tree, a tab bar, a carousel and a
+-- popup menu, all the same widget. Install the hxtGrid extension, then open
+-- hxtGridDemo.hyperxtalk_project in HyperXTalk.
+
+constant kWidgetKind = "com.hyperxtalk.widget.hxtgrid"
+
+on openStack
+   if there is no widget "table" of me then
+      buildDemo
+   else
+      findPictures
+   end if
+   pass openStack
+end openStack
+
+-- The folder the project is in.
+function demoFolder
+   local tFolder
+   put the cRevProjectFilePath of me into tFolder
+   if tFolder is empty then put the effective filename of me into tFolder
+   set the itemDelimiter to slash
+   delete the last item of tFolder
+   return tFolder
+end demoFolder
+
+-- The pictures of the carousel are in the project's media folder.
+function demoAssets
+   if the cRevProjectFilePath of me is not empty then
+      return the cRevProjectFilePath of me & "/media"
+   end if
+   return demoFolder() & "/hxtGridDemo.hyperxtalk_project/media"
+end demoAssets
+
+-- The carousel keeps the full path of each picture, so after the project has
+-- been moved or copied the paths are pointed at this copy's media folder.
+command findPictures
+   local tData, tRow, tPath, tChanged
+   if there is no widget "carousel" of me then exit findPictures
+   put the gridData of widget "carousel" of me into tData
+   if tData is not an array then exit findPictures
+   set the itemDelimiter to slash
+   repeat for each key tRow in tData
+      if tData[tRow]["image"] is empty then next repeat
+      put demoAssets() & slash & the last item of tData[tRow]["image"] into tPath
+      if tData[tRow]["image"] is not tPath and there is a file tPath then
+         put tPath into tData[tRow]["image"]
+         put true into tChanged
+      end if
+   end repeat
+   if tChanged is true then set the gridData of widget "carousel" of me to tData
+end findPictures
+
+command buildDemo
+   local tPackage, tCols, tData, tItems, tLine, tRow, tAssets, tName, tLines
+   if kWidgetKind is not among the lines of the loadedExtensions then
+      put demoFolder() & "/build/pkg/" & kWidgetKind into tPackage
+      load extension from file (tPackage & "/module.lcm") with resource path tPackage
+   end if
+
+   lock screen
+   lock messages
+   set the defaultStack to the short name of me
+   set the title of me to "hxtGrid demo"
+   set the width of me to 900
+   set the height of me to 640
+
+   -- the table
+   put "name" into tCols[1]["name"]
+   put "Name" into tCols[1]["label"]
+   put true into tCols[1]["editable"]
+   put true into tCols[2]["editable"]
+   put true into tCols[3]["editable"]
+   put "city" into tCols[2]["name"]
+   put "City" into tCols[2]["label"]
+   put 120 into tCols[2]["width"]
+   put "age" into tCols[3]["name"]
+   put "Age" into tCols[3]["label"]
+   put "number" into tCols[3]["type"]
+   put 54 into tCols[3]["width"]
+   put "member" into tCols[4]["name"]
+   put "Member" into tCols[4]["label"]
+   put "boolean" into tCols[4]["type"]
+   put true into tCols[4]["editable"]
+   put 70 into tCols[4]["width"]
+   put "status" into tCols[5]["name"]
+   put "Status" into tCols[5]["label"]
+   put "badge" into tCols[5]["type"]
+   put 90 into tCols[5]["width"]
+   put "125,165,121" into tCols[5]["badgeColors"]["Active"]
+   put "187,115,105" into tCols[5]["badgeColors"]["Inactive"]
+   put "done" into tCols[6]["name"]
+   put "Progress" into tCols[6]["label"]
+   put "progress" into tCols[6]["type"]
+   put 100 into tCols[6]["width"]
+   put "action" into tCols[7]["name"]
+   put empty into tCols[7]["label"]
+   put "button" into tCols[7]["type"]
+   put 80 into tCols[7]["width"]
+   put false into tCols[7]["sortable"]
+
+   put "Ada Lovelace,London,36,true,Active,92" & return & \
+         "Alan Turing,Wilmslow,41,false,Inactive,45" & return & \
+         "Grace Hopper,Arlington,85,true,Active,100" & return & \
+         "Katherine Johnson,Newport News,101,true,Active,70" & return & \
+         "Edsger Dijkstra,Nuenen,72,false,Inactive,12" & return & \
+         "Barbara Liskov,Cambridge,9,true,Pending,60" & return & \
+         "Donald Knuth,Stanford,88,true,Active,81" & return & \
+         "Margaret Hamilton,Boston,90,true,Active,95" & return & \
+         "Dennis Ritchie,Berkeley Heights,70,false,Inactive,33" & return & \
+         "Radia Perlman,Seattle,74,true,Pending,50" into tLines
+   put 0 into tRow
+   repeat for each line tLine in tLines
+      add 1 to tRow
+      put item 1 of tLine into tData[tRow]["name"]
+      put item 2 of tLine into tData[tRow]["city"]
+      put item 3 of tLine into tData[tRow]["age"]
+      put item 4 of tLine into tData[tRow]["member"]
+      put item 5 of tLine into tData[tRow]["status"]
+      put item 6 of tLine into tData[tRow]["done"]
+      put "Renew" into tData[tRow]["action"]
+   end repeat
+   create widget "table" as kWidgetKind
+   set the rect of widget "table" to 20,20,880,250
+   set the gridColumns of widget "table" to tCols
+   set the gridData of widget "table" to tData
+   set the multiHilite of widget "table" to true
+
+   -- a tree
+   put empty into tData
+   put "Documents" into tData[1]["name"]
+   put "Folder" into tData[1]["kind"]
+   put true into tData[1]["expanded"]
+   put "Letters" into tData[1]["children"][1]["name"]
+   put "Folder" into tData[1]["children"][1]["kind"]
+   put "To the bank.txt" into tData[1]["children"][1]["children"][1]["name"]
+   put "Text" into tData[1]["children"][1]["children"][1]["kind"]
+   put "Budget.csv" into tData[1]["children"][2]["name"]
+   put "Table" into tData[1]["children"][2]["kind"]
+   put "Pictures" into tData[2]["name"]
+   put "Folder" into tData[2]["kind"]
+   put "Holiday.png" into tData[2]["children"][1]["name"]
+   put "Picture" into tData[2]["children"][1]["kind"]
+   put "Notes.txt" into tData[3]["name"]
+   put "Text" into tData[3]["kind"]
+   create widget "tree" as kWidgetKind
+   set the rect of widget "tree" to 20,270,360,470
+   set the columnNames of widget "tree" to "name,kind"
+   set the columnLabels of widget "tree" to "Name,Kind"
+   set the columnWidths of widget "tree" to "0,90"
+   set the gridData of widget "tree" to tData
+
+   -- a tab bar
+   put empty into tItems
+   put "Home" into tItems[1]["label"]
+   put "M12,3 L21,11 H18 V20 H6 V11 H3 Z" into tItems[1]["icon"]
+   put "Search" into tItems[2]["label"]
+   put "M10,3 a7,7 0 1,0 0.01,0 Z M15,15 L21,21 L19.5,22.5 L13.5,16.5 Z" into tItems[2]["icon"]
+   put "Inbox" into tItems[3]["label"]
+   put "M3,5 H21 V19 H3 Z" into tItems[3]["icon"]
+   put 3 into tItems[3]["badge"]
+   put "Settings" into tItems[4]["label"]
+   put "M12,2 L14,6 L19,5 L18,10 L22,12 L18,14 L19,19 L14,18 L12,22 L10,18 L5,19 L6,14 L2,12 L6,10 L5,5 L10,6 Z" into tItems[4]["icon"]
+   create widget "tabs" as kWidgetKind
+   set the rect of widget "tabs" to 380,270,880,326
+   set the gridLayout of widget "tabs" to "strip"
+   set the gridData of widget "tabs" to tItems
+   set the hilitedRow of widget "tabs" to 1
+
+   -- a segmented control, from a plain list
+   put empty into tItems
+   put "Day" into tItems[1]
+   put "Week" into tItems[2]
+   put "Month" into tItems[3]
+   put "Year" into tItems[4]
+   create widget "segments" as kWidgetKind
+   set the rect of widget "segments" to 380,340,700,374
+   set the gridLayout of widget "segments" to "strip"
+   set the indicator of widget "segments" to "pill"
+   set the gridData of widget "segments" to tItems
+   set the hilitedRow of widget "segments" to 2
+
+   create button "Menu"
+   set the rect of button "Menu" to 720,342,880,372
+   set the script of button "Menu" to "on mouseUp" & return & "showDemoMenu the bottomLeft of me" & return & "end mouseUp"
+
+   -- a carousel of the pictures in the project's media folder
+   put demoAssets() into tAssets
+   put empty into tItems
+   put 0 into tRow
+   repeat for each item tName in "person-a,person-b,person-c,product-mug,product-book,product-bag,person-a,person-b,person-c,product-mug"
+      add 1 to tRow
+      put tAssets & "/" & tName & ".png" into tItems[tRow]["image"]
+      put "Item" && tRow into tItems[tRow]["label"]
+   end repeat
+   create widget "carousel" as kWidgetKind
+   set the rect of widget "carousel" to 380,388,880,540
+   set the gridLayout of widget "carousel" to "strip"
+   set the itemWidth of widget "carousel" to 140
+   set the indicator of widget "carousel" to "pill"
+   set the gridData of widget "carousel" to tItems
+
+   create field "log"
+   set the rect of field "log" to 20,480,360,620
+   set the lockText of field "log" to true
+   set the vScrollbar of field "log" to true
+   set the textSize of field "log" to 11
+   create field "hint"
+   set the rect of field "hint" to 380,550,880,620
+   set the lockText of field "hint" to true
+   set the opaque of field "hint" to false
+   set the showBorder of field "hint" to false
+   set the textSize of field "hint" to 11
+   put "Double-click a name, city or age to edit it. Click a header to sort, drag a header's edge to resize, tick a checkbox, open a folder, drag or scroll the carousel. The messages the grids send are listed on the left. Arrow up and down move the selection in the table." into field "hint"
+
+   unlock messages
+   unlock screen
+   set the loc of me to the screenLoc
+end buildDemo
+
+command showDemoMenu pAt
+   local tProps, tItems, tCols
+   put "M4,4h16v16h-16z" into tItems[1]["icon"]
+   put "New" into tItems[1]["label"]
+   put "M4,8h16v12h-16z M4,4h7v3h-7z" into tItems[2]["icon"]
+   put "Open..." into tItems[2]["label"]
+   put true into tItems[3]["separator"]
+   put "Save" into tItems[4]["label"]
+   put false into tItems[4]["enabled"]
+   put "Export" into tItems[5]["label"]
+   put "icon" into tCols[1]["name"]
+   put "icon" into tCols[1]["type"]
+   put 30 into tCols[1]["width"]
+   put "label" into tCols[2]["name"]
+   put 130 into tCols[2]["width"]
+   put tCols into tProps["gridColumns"]
+   put false into tProps["showHeader"]
+   put false into tProps["hGrid"]
+   put true into tProps["closeOnClick"]
+   put tItems into tProps["gridData"]
+   popup widget kWidgetKind at pAt with properties tProps
+   if the result is "Cancel" then
+      logLine "menu: cancelled"
+   else
+      logLine "menu: chose row" && it && "(" & tItems[it]["label"] & ")"
+   end if
+end showDemoMenu
+
+command logLine pText
+   if there is no field "log" of me then exit logLine
+   put pText & return before field "log" of me
+end logLine
+
+on cellClick pColumn, pRow, pRect, pName
+   logLine the short name of the target & ": cellClick column" && pColumn && "(" & pName & ") row" && pRow && "rect" && pRect
+end cellClick
+
+on cellDoubleClick pColumn, pRow, pRect, pName
+   logLine the short name of the target & ": cellDoubleClick column" && pColumn && "row" && pRow
+end cellDoubleClick
+
+on cellAction pName, pRow
+   logLine the short name of the target & ": cellAction" && pName && "row" && pRow
+end cellAction
+
+on cellValueChanged pName, pRow, pValue
+   logLine the short name of the target & ": cellValueChanged" && pName && "row" && pRow && "now" && pValue
+end cellValueChanged
+
+on cellEdited pName, pRow, pValue, pOldValue
+   logLine the short name of the target & ": cellEdited" && pName && "row" && pRow && "now" && pValue && "(was" && pOldValue & ")"
+end cellEdited
+
+on headerClick pColumn, pName
+   logLine the short name of the target & ": headerClick" && pName
+end headerClick
+
+on selectionChanged pRows, pPrevious
+   logLine the short name of the target & ": selectionChanged" && pRows && "(was" && pPrevious & ")"
+end selectionChanged
+
+on rowToggled pRow, pExpanded
+   logLine the short name of the target & ": rowToggled" && pRow && pExpanded
+end rowToggled
+
+on columnResized pName, pWidth
+   logLine the short name of the target & ": columnResized" && pName && pWidth
+end columnResized
+
+-- Key presses do not reach the widget's own code, so the card moves the selection.
+on arrowKey pKey
+   local tRow
+   if there is no widget "table" of me or pKey is not among the items of "up,down" then pass arrowKey
+   put item 1 of the hilitedRow of widget "table" of me into tRow
+   if tRow is empty then put 0 into tRow
+   if pKey is "down" then
+      put min(tRow + 1, the numberOfRows of widget "table" of me) into tRow
+   else
+      put max(tRow - 1, 1) into tRow
+   end if
+   set the hilitedRow of widget "table" of me to tRow
+end arrowKey

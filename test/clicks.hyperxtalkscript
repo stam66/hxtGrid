@@ -1,0 +1,191 @@
+script "revHxtGridClicks"
+-- Clicks on a grid with "click at" and logs the messages it sends.
+constant kWidgetKind = "com.hyperxtalk.widget.hxtgrid"
+
+command logStep pMsg
+   local tFile
+   put $HXTGRID_OUT & "/clicks.log" into tFile
+   open file tFile for append
+   write pMsg & return to file tFile
+   close file tFile
+end logStep
+
+-- Given to the IDE engine as its argument (see test/run-window.sh): the
+-- IDE opens this stack, which waits for the IDE to finish starting.
+on openStack
+   send "beginClicks" to me in 8 seconds
+   pass openStack
+end openStack
+
+on beginClicks
+   local tError
+   try
+      runClicks
+   catch tError
+      logStep "FAIL script error:" && tError
+      logStep "done"
+   end try
+end beginClicks
+
+local sStep
+
+-- rows start at y 20+28; row 1 at 48..74, kid 74..100, Alpha 100..126
+on nextStep
+   local tData
+   set the defaultStack to "GridClicks"
+   add 1 to sStep
+   put the gridData of widget "g" into tData
+   switch sStep
+      case 1
+         click at 120,113
+         break
+      case 2
+         logStep "after row click hilitedRow=" & the hilitedRow of widget "g"
+         click at 290,61
+         break
+      case 3
+         logStep "after checkbox ok=" & tData[1]["ok"]
+         click at 380,61
+         break
+      case 4
+         click at 34,61
+         break
+      case 5
+         logStep "after toggle expanded=" & tData[1]["expanded"]
+         click at 100,34
+         break
+      case 6
+         logStep "after header click first=" & tData[1]["name"] && "sort=" & the sortColumn of widget "g" && "hilited=" & the hilitedRow of widget "g"
+         export snapshot from rect (the rect of card 1 of stack "GridClicks") of card 1 of stack "GridClicks" to file ($HXTGRID_OUT & "/clicks.png") as PNG
+         -- editing, started from script
+         set the editCell of widget "g" to "1,name"
+         break
+      case 7
+         logStep "editing=" & the editCell of widget "g" && "field=" & (there is a field "hxtGridEditor") && "text=" & field "hxtGridEditor" && "rect=" & the rect of field "hxtGridEditor" && "focus=" & the short name of the focusedObject
+         export snapshot from rect (the rect of card 1 of stack "GridClicks") of card 1 of stack "GridClicks" to file ($HXTGRID_OUT & "/editing.png") as PNG
+         put "Gamma" into field "hxtGridEditor"
+         send "returnInField" to field "hxtGridEditor"
+         break
+      case 8
+         logStep "after return name=" & tData[1]["name"] && "editing=[" & the editCell of widget "g" & "] field left=" & (there is a field "hxtGridEditor")
+         -- escape leaves the cell alone
+         set the editCell of widget "g" to "2,name"
+         break
+      case 9
+         put "Nonsense" into field "hxtGridEditor"
+         send "escapeKey" to field "hxtGridEditor"
+         break
+      case 10
+         logStep "after escape name=" & tData[2]["name"] && "field left=" & (there is a field "hxtGridEditor")
+         -- a double-click on an editable cell, then a click elsewhere keeps the text
+         click at 120,61
+         click at 120,61
+         break
+      case 11
+         logStep "after double-click editing=[" & the editCell of widget "g" & "] field=" & (there is a field "hxtGridEditor")
+         if there is a field "hxtGridEditor" then put "Delta" into field "hxtGridEditor"
+         click at 380,113
+         break
+      case 12
+         logStep "after click away name=" & tData[1]["name"] && "field left=" & (there is a field "hxtGridEditor")
+         -- tab goes on to the next editable cell: here the same column of the next row
+         set the editCell of widget "g" to "1,name"
+         break
+      case 13
+         put "Epsilon" into field "hxtGridEditor"
+         send "tabKey" to field "hxtGridEditor"
+         break
+      case 14
+         logStep "after tab name=" & tData[1]["name"] && "editing=[" & the editCell of widget "g" & "] focus=" & the short name of the focusedObject && "text=" & the text of the focusedObject && "hilited=" & the hilitedRow of widget "g"
+         send "tabKey" to the focusedObject
+         break
+      case 15
+         logStep "after tab on the last cell editing=[" & the editCell of widget "g" & "] field left=" & (there is a field "hxtGridEditor")
+         -- an item of a strip is column 1, "label"
+         click at 220,265
+         wait 300 milliseconds with messages
+         send "clickPopup" to me in 700 milliseconds
+         popupMenu
+         logStep "done"
+         exit nextStep
+   end switch
+   send "nextStep" to me in 150 milliseconds
+end nextStep
+
+command runClicks
+   local tPackage, tData, tCols, tScript
+   put $HXTGRID_ROOT & "/build/pkg/" & kWidgetKind into tPackage
+   load extension from file (tPackage & "/module.lcm") with resource path tPackage
+   logStep "load result: [" & the result & "]"
+   lock messages
+   create stack "GridClicks"
+   set the rect of stack "GridClicks" to 100,100,700,500
+   put "on cellClick pCol, pRow, pRect, pName" & return & "put " & quote & "cellClick" & quote & " && pCol && pRow && pRect && pName & return after url (" & quote & "file:" & $HXTGRID_OUT & "/clicks.log" & quote & ")" & return & "end cellClick" & return into tScript
+   repeat for each item tMsg in "cellEdited,cellDoubleClick,headerClick,selectionChanged,rowToggled,cellValueChanged,cellAction,columnResized"
+      put "on" && tMsg && "p1, p2, p3, p4" & return & "put " & quote & tMsg & quote & " && p1 && p2 && p3 && p4 & return after url (" & quote & "file:" & $HXTGRID_OUT & "/clicks.log" & quote & ")" & return & "end" && tMsg & return after tScript
+   end repeat
+   set the script of stack "GridClicks" to tScript
+   logStep "script result: [" & the result & "]"
+   set the defaultStack to "GridClicks"
+   go stack "GridClicks"
+   set the loc of stack "GridClicks" to the screenLoc
+   choose browse tool
+   create widget "g" as kWidgetKind
+   set the rect of widget "g" to 20,20,420,220
+   put "name" into tCols[1]["name"]
+   put true into tCols[1]["editable"]
+   put "ok" into tCols[2]["name"]
+   put "boolean" into tCols[2]["type"]
+   put true into tCols[2]["editable"]
+   put 60 into tCols[2]["width"]
+   put "go" into tCols[3]["name"]
+   put "button" into tCols[3]["type"]
+   put 80 into tCols[3]["width"]
+   set the gridColumns of widget "g" to tCols
+   put "Beta" into tData[1]["name"]
+   put "Run" into tData[1]["go"]
+   put true into tData[1]["expanded"]
+   put "Kid" into tData[1]["children"][1]["name"]
+   put "Alpha" into tData[2]["name"]
+   put "Run" into tData[2]["go"]
+   set the gridData of widget "g" to tData
+   create widget "s" as kWidgetKind
+   set the rect of widget "s" to 20,240,420,290
+   set the gridLayout of widget "s" to "strip"
+   set the gridText of widget "s" to "One" & return & "Two" & return & "Three"
+   unlock messages
+   put 0 into sStep
+   send "nextStep" to me in 200 milliseconds
+end runClicks
+
+-- The grid as a popup menu: popup widget waits, so the click is sent ahead.
+command popupMenu
+   local tProps, tItems, tCols, tErr
+   put "New" into tItems[1]["label"]
+   put "Open" into tItems[2]["label"]
+   put true into tItems[3]["separator"]
+   put "Quit" into tItems[4]["label"]
+   put "label" into tCols[1]["name"]
+   put 160 into tCols[1]["width"]
+   put tCols into tProps["gridColumns"]
+   put false into tProps["showHeader"]
+   put false into tProps["hGrid"]
+   put true into tProps["closeOnClick"]
+   put tItems into tProps["gridData"]
+   try
+      popup widget kWidgetKind at 200,200 with properties tProps
+   catch tErr
+      logStep "popup error:" && tErr
+   end try
+   logStep "popup returned it=[" & it & "] result=[" & the result & "]"
+end popupMenu
+
+on clickPopup
+   -- the popup's window cannot be named from script, so look at the screen
+   local tAt
+   put globalLoc("190,190") into tAt
+   export snapshot from rect (tAt & comma & item 1 of tAt + 220 & comma & item 2 of tAt + 150) to file ($HXTGRID_OUT & "/popup.png") as PNG
+   logStep "popup snapshot result=[" & the result & "]"
+   set the defaultStack to "GridClicks"
+   click at 5,5
+end clickPopup

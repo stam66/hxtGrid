@@ -1,0 +1,576 @@
+script "HXTGridHeadless"
+-- Loads the built widget in a headless engine, checks its properties and
+-- exports snapshots. Run with test/run.sh, which starts the engine twice:
+-- the second run (HXTGRID_PHASE=reload) loads the stack the first one saved.
+-- Environment: HXTGRID_ROOT (the project folder), HXTGRID_OUT (output folder)
+
+constant kWidgetKind = "com.hyperxtalk.widget.hxtgrid"
+
+local sFailures
+
+command logStep pMsg
+   local tFile
+   put $HXTGRID_OUT & "/steps.log" into tFile
+   open file tFile for append
+   write pMsg & return to file tFile
+   close file tFile
+end logStep
+
+command check pName, pGot, pWant
+   if pGot is pWant then
+      logStep "ok  " && pName
+   else
+      add 1 to sFailures
+      logStep "FAIL" && pName & ": got [" & pGot & "] wanted [" & pWant & "]"
+   end if
+end check
+
+on startup
+   local tError
+   put 0 into sFailures
+   try
+      if $HXTGRID_PHASE is "reload" then
+         runReload
+      else
+         runTests
+      end if
+   catch tError
+      add 1 to sFailures
+      logStep "FAIL script error:" && tError
+   end try
+   logStep "failures:" && sFailures
+   quit sFailures
+end startup
+
+function throws pScript
+   local tError
+   try
+      do pScript
+   catch tError
+      return true
+   end try
+   return false
+end throws
+
+function peopleData
+   local tData, tLine, tRow, tLines
+   put "Ada Lovelace,London,36,true,Active,92" & return & \
+         "Alan Turing,Wilmslow,41,false,Inactive,45" & return & \
+         "Grace Hopper,Arlington,85,true,Active,100" & return & \
+         "Katherine Johnson,Newport News,101,true,Active,70" & return & \
+         "Edsger Dijkstra,Nuenen,72,false,Inactive,12" & return & \
+         "Barbara Liskov,Cambridge,9,true,Pending,60" into tLines
+   put 0 into tRow
+   repeat for each line tLine in tLines
+      add 1 to tRow
+      put item 1 of tLine into tData[tRow]["name"]
+      put item 2 of tLine into tData[tRow]["city"]
+      put item 3 of tLine into tData[tRow]["age"]
+      put item 4 of tLine into tData[tRow]["member"]
+      put item 5 of tLine into tData[tRow]["status"]
+      put item 6 of tLine into tData[tRow]["done"]
+      put "M3,6h18v2h-18z M8,3h8v2h-8z M5,9h14l-1,12h-12z" into tData[tRow]["trash"]
+      put "Renew" into tData[tRow]["action"]
+   end repeat
+   return tData
+end peopleData
+
+function peopleColumns
+   local tCols
+   put "name" into tCols[1]["name"]
+   put "Name" into tCols[1]["label"]
+   put "city" into tCols[2]["name"]
+   put "City" into tCols[2]["label"]
+   put 110 into tCols[2]["width"]
+   put "age" into tCols[3]["name"]
+   put "Age" into tCols[3]["label"]
+   put "number" into tCols[3]["type"]
+   put 50 into tCols[3]["width"]
+   put "member" into tCols[4]["name"]
+   put "Member" into tCols[4]["label"]
+   put "boolean" into tCols[4]["type"]
+   put true into tCols[4]["editable"]
+   put 64 into tCols[4]["width"]
+   put "status" into tCols[5]["name"]
+   put "Status" into tCols[5]["label"]
+   put "badge" into tCols[5]["type"]
+   put 86 into tCols[5]["width"]
+   put "125,165,121" into tCols[5]["badgeColors"]["Active"]
+   put "187,115,105" into tCols[5]["badgeColors"]["Inactive"]
+   put "done" into tCols[6]["name"]
+   put "Progress" into tCols[6]["label"]
+   put "progress" into tCols[6]["type"]
+   put 90 into tCols[6]["width"]
+   put "action" into tCols[7]["name"]
+   put empty into tCols[7]["label"]
+   put "button" into tCols[7]["type"]
+   put 76 into tCols[7]["width"]
+   put false into tCols[7]["sortable"]
+   put "trash" into tCols[8]["name"]
+   put empty into tCols[8]["label"]
+   put "svg-path" into tCols[8]["contentType"]
+   put 36 into tCols[8]["width"]
+   put false into tCols[8]["sortable"]
+   return tCols
+end peopleColumns
+
+command runTests
+   local tRoot, tOut, tPackage, tData, tGot, tCols, tTree, tItems, tAssets, tName
+   put $HXTGRID_ROOT into tRoot
+   put $HXTGRID_OUT into tOut
+   put tRoot & "/build/pkg/" & kWidgetKind into tPackage
+   put tRoot & "/../hxtCard/demo-assets" into tAssets
+   logStep "engine:" && the version && the platform
+
+   load extension from file (tPackage & "/module.lcm") with resource path tPackage
+   check "extension loaded", kWidgetKind is among the lines of the loadedExtensions, true
+
+   create invisible stack "GridTest"
+   set the rect of stack "GridTest" to 100,100,1240,900
+   set the backgroundColor of stack "GridTest" to "245,244,240"
+   set the defaultStack to "GridTest"
+
+   -- a new grid has sample rows
+   create widget "fresh" as kWidgetKind
+   set the rect of widget "fresh" to 800,20,1120,150
+   check "sample names", the columnNames of widget "fresh", "column1,column2"
+   check "sample labels", the columnLabels of widget "fresh", "Name,City"
+   check "sample rows", the numberOfRows of widget "fresh", 3
+
+   -- the table
+   create widget "table" as kWidgetKind
+   set the rect of widget "table" to 20,20,780,250
+   set the gridColumns of widget "table" to peopleColumns()
+   set the gridData of widget "table" to peopleData()
+   set the gridAppearance of widget "table" to "light"
+   check "column names", the columnNames of widget "table", "name,city,age,member,status,done,action,trash"
+   check "column widths", the columnWidths of widget "table", "0,110,50,64,86,90,76,36"
+   put the gridColumns of widget "table" into tCols
+   check "PolyGrid type name mapped", tCols[8]["type"], "icon"
+   check "rows", the numberOfRows of widget "table", 6
+   put the gridData of widget "table" into tGot
+   check "row 2 name", tGot[2]["name"], "Alan Turing"
+
+   set the hilitedRow of widget "table" to 2
+   check "hilitedRow", the hilitedRow of widget "table", 2
+   set the sortColumn of widget "table" to "age"
+   put the gridData of widget "table" into tGot
+   check "numeric sort", tGot[1]["name"] & "/" & tGot[6]["name"], "Barbara Liskov/Katherine Johnson"
+   check "selection follows the sort", the hilitedRow of widget "table", 3
+   put the hilitedData of widget "table" into tGot
+   check "hilitedData", tGot[1]["name"], "Alan Turing"
+   set the sortOrder of widget "table" to "descending"
+   put the gridData of widget "table" into tGot
+   check "descending", tGot[1]["name"], "Katherine Johnson"
+   set the sortColumn of widget "table" to "name"
+   set the sortOrder of widget "table" to "ascending"
+   put the gridData of widget "table" into tGot
+   check "text sort", tGot[1]["name"] & "/" & tGot[6]["name"], "Ada Lovelace/Katherine Johnson"
+   set the multiHilite of widget "table" to true
+   set the hilitedRow of widget "table" to "1,4"
+   check "two rows", the hilitedRow of widget "table", "1,4"
+   set the hilitedRow of widget "table" to "99"
+   check "no such row", the hilitedRow of widget "table", empty
+   set the hilitedRow of widget "table" to "2"
+
+   -- a column renamed in place takes its cells along; a reorder does not rename
+   put the gridColumns of widget "table" into tCols
+   put "fullname" into tCols[1]["name"]
+   set the gridColumns of widget "table" to tCols
+   put the gridData of widget "table" into tGot
+   check "renamed column keeps its cells", tGot[1]["fullname"] & "/" & tGot[1]["name"], "Ada Lovelace/"
+   check "sort column follows the rename", the sortColumn of widget "table", "fullname"
+   put "name" into tCols[1]["name"]
+   set the gridColumns of widget "table" to tCols
+   put tCols[2] into tCols[9]
+   put tCols[1] into tCols[2]
+   put tCols[9] into tCols[1]
+   delete variable tCols[9]
+   set the gridColumns of widget "table" to tCols
+   put the gridData of widget "table" into tGot
+   check "reordered columns keep their cells", tGot[1]["name"] & "/" & tGot[1]["city"], "Ada Lovelace/London"
+   set the gridColumns of widget "table" to peopleColumns()
+
+   -- one column at a time
+   local tRectNow, tWasCols, tHigh
+   set the columnLabel of element "city" of widget "table" to "Town"
+   check "columnLabel sets one label", item 2 of the columnLabels of widget "table" & "/" & the columnLabel of element 2 of widget "table", "Town/Town"
+   set the columnWidth of element "city" of widget "table" to 130
+   check "columnWidth sets one width", item 2 of the columnWidths of widget "table" & "/" & the columnWidth of element "city" of widget "table", "130/130"
+   check "columnType reads the type", the columnType of element "age" of widget "table" & "/" & the columnAlign of element "age" of widget "table", "number/right"
+   set the columnAlign of element "age" of widget "table" to "center"
+   check "columnAlignments lists them", item 1 to 3 of the columnAlignments of widget "table", "left,left,center"
+   set the columnAlignments of widget "table" to ",,right"
+   check "columnAlignments sets them", the columnAlign of element "age" of widget "table", "right"
+   check "columnVisible is true at first", the columnVisible of element "done" of widget "table", true
+   set the columnVisible of element "done" of widget "table" to false
+   check "a hidden column leaves visibleColumns", the visibleColumns of widget "table", "name,city,age,member,status,action,trash"
+   check "a hidden cell has no rect", the rectOfCell of element "done" of element 1 of widget "table", empty
+   set the visibleColumns of widget "table" to "name,city"
+   check "visibleColumns hides the rest", the columnVisible of element "age" of widget "table" & "/" & the columnVisible of element "name" of widget "table", "false/true"
+   set the visibleColumns of widget "table" to the columnNames of widget "table"
+   check "columnEditable default and set", the columnEditable of element "name" of widget "table", false
+   set the columnEditable of element "name" of widget "table" to true
+   check "columnEditable is kept", the columnEditable of element "name" of widget "table", true
+   set the columnMinWidth of element "name" of widget "table" to 80
+   set the columnMaxWidth of element "name" of widget "table" to 400
+   set the columnResizable of element "name" of widget "table" to false
+   set the columnSortable of element "name" of widget "table" to false
+   put the gridColumns of widget "table" into tWasCols
+   check "the column keys are in gridColumns", tWasCols[1]["minWidth"] & "/" & tWasCols[1]["maxWidth"] & "/" & tWasCols[1]["resizable"] & "/" & tWasCols[1]["sortable"], "80/400/false/false"
+   set the columnName of element "city" of widget "table" to "town"
+   check "columnName renames and keeps the cells", the columnNames of widget "table" & "/" & the cellValue of element "1,town" of widget "table", "name,town,age,member,status,done,action,trash/London"
+   put empty into tGot
+   try
+      set the columnName of element "town" of widget "table" to "age"
+   catch tGot
+   end try
+   check "a name in use is refused", (tGot is not empty) && the columnName of element 2 of widget "table", "true town"
+   set the columnName of element "town" of widget "table" to "city"
+   check "the types as a list", the columnTypes of widget "table", "text,text,number,boolean,badge,progress,button,icon"
+   set the columnTypes of widget "table" to ",number"
+   check "columnTypes sets some", the columnType of element "city" of widget "table" & "/" & the columnType of element "age" of widget "table", "number/number"
+   check "a column that is not there reads empty", the columnLabel of element "nope" of widget "table", empty
+   set the gridColumns of widget "table" to peopleColumns()
+
+   -- switches
+   check "allowEditing is true at first", the allowEditing of widget "table" & "/" & the allowColumnResizing of widget "table", "true/true"
+   set the allowEditing of widget "table" to false
+   set the allowColumnResizing of widget "table" to false
+   check "the switches are kept", the allowEditing of widget "table" & "/" & the allowColumnResizing of widget "table", "false/false"
+   set the allowEditing of widget "table" to true
+
+   -- sizes, scrolling by share, rectangles
+   put the height of widget "table" into tHigh
+   put the rowHeight of widget "table" into tRectNow
+   check "formattedHeight is header and rows", the formattedHeight of widget "table", the headerHeight of widget "table" + 6 * tRectNow
+   check "formattedWidth is at least the fixed columns", the formattedWidth of widget "table" >= 110 + 50 + 64 + 86 + 90 + 76 + 36, true
+   set the height of widget "table" to the headerHeight of widget "table" + 3 * tRectNow
+   check "visibleRows at the top", the visibleRows of widget "table", "1,3"
+   set the scrollPercent of widget "table" to 100
+   check "scrollPercent 100 is the end", the scroll of widget "table" & "/" & the visibleRows of widget "table" & "/" & the scrollPercent of widget "table", (3 * tRectNow) & "/4,6/100"
+   set the scrollPercent of widget "table" to 0
+   check "scrollPercent 0 is the top", the scroll of widget "table", 0
+   put the rectOfRow of element 2 of widget "table" into tRectNow
+   check "rectOfRow is on the card", item 1 of tRectNow & "/" & (item 2 of tRectNow) & "/" & (item 4 of tRectNow - item 2 of tRectNow), the left of widget "table" & "/" & (the top of widget "table" + the headerHeight of widget "table" + the rowHeight of widget "table") & "/" & the rowHeight of widget "table"
+   check "rectOfID is the same row", the rectOfID of element (the idOfRow of element 2 of widget "table") of widget "table", tRectNow
+   put the rectOfCell of element "city" of element 2 of widget "table" into tGot
+   check "rectOfCell is inside its row", (item 2 of tGot) & "/" & (item 3 of tGot - item 1 of tGot) & "/" & (item 1 of tGot > item 1 of tRectNow), (item 2 of tRectNow) & "/110/true"
+   check "rectOfCell in its short form", the rectOfCell of element "2,city" of widget "table", tGot
+   check "a row that is not there has no rect", the rectOfRow of element 99 of widget "table", empty
+   set the height of widget "table" to tHigh
+
+   -- finding, selecting all, adding text
+   put the findRow of element "nuenen" of element "city" of widget "table" into tGot
+   check "findRow finds by value", (tGot is a number) && the cellValue of element "name" of element tGot of widget "table", "true Edsger Dijkstra"
+   check "findRow in its short form", the cellValue of element "name" of element (the findRow of element "city,Wilmslow" of widget "table") of widget "table", "Alan Turing"
+   check "findRow finds a number", the cellValue of element "name" of element (the findRow of element 101 of element "age" of widget "table") of widget "table", "Katherine Johnson"
+   check "findRow of nothing is empty", the findRow of element "Atlantis" of element "city" of widget "table", empty
+   check "findID gives the id", the findID of element "Nuenen" of element "city" of widget "table", the idOfRow of element tGot of widget "table"
+   set the multiHilite of widget "table" to true
+   set the selectAll of widget "table" to true
+   check "selectAll selects every row", the hilitedRow of widget "table", "1,2,3,4,5,6"
+   set the selectAll of widget "table" to false
+   check "selectAll false clears", the hilitedRow of widget "table", empty
+   set the multiHilite of widget "table" to false
+   set the addText of widget "table" to "Yan Yi" & tab & "Yalta" & tab & "30" & return & "Zed Zero" & tab & "Zurich"
+   check "addText adds rows", the numberOfRows of widget "table" & "/" & the cellValue of element "7,city" of widget "table" & "/" & the cellValue of element "8,name" of widget "table", "8/Yalta/Zed Zero"
+   set the deleteRow of widget "table" to "7,8"
+   set the editID of widget "table" to "99999,name"
+   check "editID of no row does nothing", the editID of widget "table", empty
+
+   -- colours
+   check "the grid's own colours read empty", the rowColor of widget "table" & the headerColor of widget "table" & the cellTextColor of widget "table", empty
+   set the rowColor of widget "table" to "250,246,235"
+   set the alternateRowColor of widget "table" to "0,0,0,20"
+   set the cellTextColor of widget "table" to "40,30,20"
+   set the headerColor of widget "table" to "60,50,40"
+   set the headerTextColor of widget "table" to "255,255,255"
+   set the gridLineColor of widget "table" to "200,180,160"
+   check "colours are kept", the rowColor of widget "table" & "/" & the alternateRowColor of widget "table" & "/" & the headerTextColor of widget "table", "250,246,235/0,0,0,20/255,255,255"
+   export snapshot from rect (the rect of widget "table") of this card to file ($HXTGRID_OUT & "/colours.png") as PNG
+   put empty into tGot
+   try
+      set the rowColor of widget "table" to "red"
+   catch tGot
+   end try
+   check "a bad colour is refused", (tGot is not empty) && the rowColor of widget "table", "true 250,246,235"
+   set the rowColor of widget "table" to empty
+   set the alternateRowColor of widget "table" to empty
+   set the cellTextColor of widget "table" to empty
+   set the headerColor of widget "table" to empty
+   set the headerTextColor of widget "table" to empty
+   check "colours can be cleared", the rowColor of widget "table" & the headerTextColor of widget "table", empty
+   set the hilitedRow of widget "table" to "2"
+
+   -- rows and cells by number
+   local tRow, tCount
+   put the numberOfRows of widget "table" into tCount
+   put the sortColumn of widget "table" into tGot
+   set the sortColumn of widget "table" to empty
+   set the hilitedRow of widget "table" to "2"
+   put "Zed Zero" into tRow["name"]
+   put "Zurich" into tRow["city"]
+   set the addRow of widget "table" to tRow
+   check "addRow adds at the end", the numberOfRows of widget "table" & "/" & the cellValue of element "name" of element (tCount + 1) of widget "table", (tCount + 1) & "/Zed Zero"
+   set the addRow of element 1 of widget "table" to tRow
+   check "addRow of element puts a row before it", the cellValue of element "1,city" of widget "table", "Zurich"
+   check "selection follows its row", the hilitedRow of widget "table", "3"
+   put the rowData of element 1 of widget "table" into tRow
+   check "rowData gives the row", tRow["name"], "Zed Zero"
+   put "Yan Yi" into tRow["name"]
+   set the rowData of element 1 of widget "table" to tRow
+   check "rowData sets the row", the cellValue of element "name" of element 1 of widget "table", "Yan Yi"
+   set the cellValue of element "city" of element 1 of widget "table" to "Yalta"
+   put the gridData of widget "table" into tRow
+   check "cellValue sets the cell", tRow[1]["city"], "Yalta"
+   check "a cell that is not there is empty", the cellValue of element "name" of element 99 of widget "table", empty
+   set the deleteRow of widget "table" to "1," & (tCount + 2) & ",99"
+   check "deleteRow removes rows", the numberOfRows of widget "table" & "/" & the cellValue of element "1,name" of widget "table", tCount & "/Ada Lovelace"
+   check "selection stays after a delete", the hilitedRow of widget "table", "2"
+   -- lasting row ids
+   local tRowID, tAllIDs, tRowsNow, tWas
+   put the rowIDs of widget "table" into tAllIDs
+   check "every row has an id of its own", the number of items of tAllIDs & "/" & (item 1 of tAllIDs is not item 2 of tAllIDs), tCount & "/true"
+   put the idOfRow of element 2 of widget "table" into tRowID
+   put the cellValue of element "2,name" of widget "table" into tWas
+   set the addRow of element 1 of widget "table" to tRow
+   check "the id stays with its row", the rowOfID of element tRowID of widget "table" & "/" & the cellValueOfID of element "name" of element tRowID of widget "table", "3/" & tWas
+   check "newRowID names the added row", the rowOfID of element (the newRowID of widget "table") of widget "table", "1"
+   check "a new id is not one in use", the newRowID of widget "table" is among the items of tAllIDs, false
+   set the sortColumn of widget "table" to "name"
+   set the sortOrder of widget "table" to "descending"
+   check "the id finds the row after a sort", the cellValueOfID of element (tRowID & ",name") of widget "table", tWas
+   put the rowDataOfID of element tRowID of widget "table" into tRowsNow
+   check "rowDataOfID gives the row", tRowsNow["name"] & "/" & tRowsNow["rowID"], tWas & "/" & tRowID
+   set the hilitedID of widget "table" to tRowID
+   check "hilitedID selects by id", the hilitedRow of widget "table" & "/" & the hilitedID of widget "table", the rowOfID of element tRowID of widget "table" & "/" & tRowID
+   set the sortColumn of widget "table" to empty
+   set the sortOrder of widget "table" to "ascending"
+   put the newRowID of widget "table" into tWas
+   set the deleteID of widget "table" to tWas
+   check "deleteID removes the row", the numberOfRows of widget "table" & "/" & the rowOfID of element tWas of widget "table", tCount & "/"
+   set the addRow of widget "table" to tRow
+   check "the id of a deleted row is not used again", the newRowID of widget "table" > tWas, true
+   set the deleteID of widget "table" to the newRowID of widget "table"
+   put the gridData of widget "table" into tRowsNow
+   put the rowIDs of widget "table" into tAllIDs
+   set the gridData of widget "table" to tRowsNow
+   check "ids come back with the data", the rowIDs of widget "table", tAllIDs
+   set the cellValueOfID of element "city" of element tRowID of widget "table" to "Yalta"
+   put "London" into tRowsNow[the rowOfID of element tRowID of widget "table"]["city"]
+   check "cellValueOfID sets the cell", the cellValueOfID of element "city" of element tRowID of widget "table", "Yalta"
+   set the gridData of widget "table" to peopleData()
+   set the hilitedRow of widget "table" to "2"
+
+   set the rowHeight of widget "table" to 30
+   set the height of widget "table" to 150
+   set the scrollToRow of widget "table" to tCount
+   check "scrollToRow scrolls down", the scroll of widget "table" > 0, true
+   set the scrollToRow of widget "table" to 1
+   check "scrollToRow scrolls back", the scroll of widget "table", 0
+   set the sortColumn of widget "table" to tGot
+
+   check "bad layout refused", throws("set the gridLayout of widget" && quote & "table" & quote && "to" && quote & "spiral" & quote), true
+   check "bad colour refused", throws("set the accentColor of widget" && quote & "table" & quote && "to" && quote & "purple" & quote), true
+
+   -- PolyGrid names
+   create widget "poly" as kWidgetKind
+   set the rect of widget "poly" to 800,170,1120,330
+   put empty into tData
+   put "one" into tData[1]["a"]
+   put "two" into tData[1]["b"]
+   put "three" into tData[5]["a"]
+   put "four" into tData[5]["b"]
+   set the hgData of widget "poly" to tData
+   check "columns made from the rows", the hgColumnNames of widget "poly", "a,b"
+   check "gaps in the row numbers are closed", the numberOfRows of widget "poly", 2
+   set the hgColumnLabels of widget "poly" to "First,Second"
+   check "hgText", the hgText of widget "poly", "one" & tab & "two" & return & "three" & tab & "four"
+   set the alternateRowColors of widget "poly" to true
+   set the vGrid of widget "poly" to true
+   set the gridAppearance of widget "poly" to "dark"
+
+   -- text in, by position
+   create widget "text" as kWidgetKind
+   set the rect of widget "text" to 800,350,1120,520
+   set the gridText of widget "text" to "x" & tab & 1 & return & "y" & tab & 22 & return & "z" & tab & 3
+   set the columnNames of widget "text" to "letter,count"
+   put the gridData of widget "text" into tGot
+   check "text keeps its place under new names", tGot[2]["letter"] & tGot[2]["count"], "y22"
+   set the sortColumn of widget "text" to "count"
+   put the gridData of widget "text" into tGot
+   check "numbers in a text column sort as numbers", tGot[3]["count"], 22
+   set the scroll of widget "text" to 500
+   check "scroll is limited", the scroll of widget "text", 0
+   set the gridAppearance of widget "text" to "light"
+
+   -- a tree
+   create widget "tree" as kWidgetKind
+   set the rect of widget "tree" to 20,270,380,520
+   put empty into tTree
+   put "Documents" into tTree[1]["name"]
+   put "Folder" into tTree[1]["kind"]
+   put true into tTree[1]["expanded"]
+   put "Letters" into tTree[1]["children"][1]["name"]
+   put "Folder" into tTree[1]["children"][1]["kind"]
+   put true into tTree[1]["children"][1]["expanded"]
+   put "To the bank.txt" into tTree[1]["children"][1]["children"][1]["name"]
+   put "Text" into tTree[1]["children"][1]["children"][1]["kind"]
+   put "Budget.csv" into tTree[1]["children"][2]["name"]
+   put "Table" into tTree[1]["children"][2]["kind"]
+   put "Pictures" into tTree[2]["name"]
+   put "Folder" into tTree[2]["kind"]
+   put "Holiday.png" into tTree[2]["children"][1]["name"]
+   put "Picture" into tTree[2]["children"][1]["kind"]
+   put "Notes.txt" into tTree[3]["name"]
+   put "Text" into tTree[3]["kind"]
+   set the columnNames of widget "tree" to "name,kind"
+   set the columnLabels of widget "tree" to "Name,Kind"
+   set the columnWidths of widget "tree" to "0,90"
+   set the gridData of widget "tree" to tTree
+   set the hilitedRow of widget "tree" to "1.1.1"
+   check "tree path", the hilitedRow of widget "tree", "1.1.1"
+   put the hilitedData of widget "tree" into tGot
+   check "tree row by path", tGot[1]["name"], "To the bank.txt"
+   set the hilitedRow of widget "tree" to "2.1"
+   check "a row in a closed folder can be selected", the hilitedRow of widget "tree", "2.1"
+   -- rows and cells of a tree by path
+   check "cellValue by path", the cellValue of element "name" of element "1.1.1" of widget "tree", "To the bank.txt"
+   check "cellValue by nested elements", the cellValue of element "name" of element 2 of element 1 of widget "tree", "Budget.csv"
+   local tLeaf
+   put "Draft.txt" into tLeaf["name"]
+   put "Text" into tLeaf["kind"]
+   set the addRow of element "1.1.2" of widget "tree" to tLeaf
+   put the rowData of element "1.1.2" of widget "tree" into tGot
+   check "addRow adds a child", tGot["name"], "Draft.txt"
+   put "Old letters" into tLeaf["name"]
+   set the rowData of element "1.1" of widget "tree" to tLeaf
+   check "rowData keeps the children", the cellValue of element "1.1,name" of widget "tree" & "/" & the cellValue of element "1.1.2,name" of widget "tree", "Old letters/Draft.txt"
+   set the deleteRow of widget "tree" to "1.1.2"
+   check "deleteRow removes a child", the rowData of element "1.1.2" of widget "tree", empty
+   set the scrollToRow of widget "tree" to "2.1"
+   put the rowData of element 2 of widget "tree" into tGot
+   check "scrollToRow opens the folder", tGot["expanded"], true
+   put false into tGot["expanded"]
+   set the rowData of element 2 of widget "tree" to tGot
+   set the cellValue of element "1.1,name" of widget "tree" to "Letters"
+   set the hilitedRow of widget "tree" to "1.2"
+   set the gridAppearance of widget "tree" to "light"
+
+   -- a menu
+   create widget "menu" as kWidgetKind
+   set the rect of widget "menu" to 400,270,620,452
+   put empty into tItems
+   put "M4,4h16v16h-16z" into tItems[1]["icon"]
+   put "New" into tItems[1]["label"]
+   put "Cmd-N" into tItems[1]["key"]
+   put "M4,8h16v12h-16z M4,4h7v3h-7z" into tItems[2]["icon"]
+   put "Open..." into tItems[2]["label"]
+   put "Cmd-O" into tItems[2]["key"]
+   put true into tItems[3]["separator"]
+   put "Save" into tItems[4]["label"]
+   put "Cmd-S" into tItems[4]["key"]
+   put false into tItems[4]["enabled"]
+   put "Export" into tItems[5]["label"]
+   put true into tItems[6]["separator"]
+   put "Quit" into tItems[7]["label"]
+   put "Cmd-Q" into tItems[7]["key"]
+   put empty into tCols
+   put "icon" into tCols[1]["name"]
+   put "icon" into tCols[1]["type"]
+   put 30 into tCols[1]["width"]
+   put "label" into tCols[2]["name"]
+   put "key" into tCols[3]["name"]
+   put 70 into tCols[3]["width"]
+   put "right" into tCols[3]["align"]
+   set the gridColumns of widget "menu" to tCols
+   set the showHeader of widget "menu" to false
+   set the hGrid of widget "menu" to false
+   set the gridData of widget "menu" to tItems
+   set the hilitedRow of widget "menu" to 2
+   set the gridAppearance of widget "menu" to "light"
+
+   -- a tab bar
+   create widget "tabs" as kWidgetKind
+   set the rect of widget "tabs" to 20,540,400,596
+   set the gridLayout of widget "tabs" to "strip"
+   put empty into tItems
+   put "Home" into tItems[1]["label"]
+   put "M12,3 L21,11 H18 V20 H6 V11 H3 Z" into tItems[1]["icon"]
+   put "Search" into tItems[2]["label"]
+   put "M10,3 a7,7 0 1,0 0.01,0 Z M15,15 L21,21 L19.5,22.5 L13.5,16.5 Z" into tItems[2]["icon"]
+   put "Inbox" into tItems[3]["label"]
+   put "M3,5 H21 V19 H3 Z" into tItems[3]["icon"]
+   put 3 into tItems[3]["badge"]
+   put "Settings" into tItems[4]["label"]
+   put "M12,2 L14,6 L19,5 L18,10 L22,12 L18,14 L19,19 L14,18 L12,22 L10,18 L5,19 L6,14 L2,12 L6,10 L5,5 L10,6 Z" into tItems[4]["icon"]
+   set the gridData of widget "tabs" to tItems
+   set the hilitedRow of widget "tabs" to 1
+   check "strip", the gridLayout of widget "tabs" && the hilitedRow of widget "tabs", "strip 1"
+   set the gridAppearance of widget "tabs" to "light"
+
+   -- text-only tabs from a plain list, pill
+   create widget "segments" as kWidgetKind
+   set the rect of widget "segments" to 420,540,780,576
+   set the gridLayout of widget "segments" to "strip"
+   set the indicator of widget "segments" to "pill"
+   put empty into tItems
+   put "Day" into tItems[1]
+   put "Week" into tItems[2]
+   put "Month" into tItems[3]
+   put "Year" into tItems[4]
+   set the gridData of widget "segments" to tItems
+   set the hilitedRow of widget "segments" to 2
+   set the gridAppearance of widget "segments" to "dark"
+
+   -- a carousel
+   create widget "carousel" as kWidgetKind
+   set the rect of widget "carousel" to 20,616,780,780
+   set the gridLayout of widget "carousel" to "strip"
+   set the itemWidth of widget "carousel" to 150
+   set the indicator of widget "carousel" to "pill"
+   put empty into tItems
+   put 0 into tGot
+   repeat for each item tName in "person-a,person-b,product-mug,product-book,person-c,product-bag,person-a"
+      add 1 to tGot
+      put tAssets & "/" & tName & ".png" into tItems[tGot]["image"]
+      put "Item" && tGot into tItems[tGot]["label"]
+   end repeat
+   set the gridData of widget "carousel" to tItems
+   set the hilitedRow of widget "carousel" to 2
+   set the hScroll of widget "carousel" to 60
+   check "strip scrolls sideways", the hScroll of widget "carousel", 60
+   set the gridAppearance of widget "carousel" to "light"
+
+   export snapshot from rect (the rect of card 1 of stack "GridTest") of card 1 of stack "GridTest" to file (tOut & "/grids.png") as PNG
+   check "snapshot written", there is a file (tOut & "/grids.png"), true
+
+   put the rowIDs of widget "table" into url ("file:" & tOut & "/ids.txt")
+   save stack "GridTest" as (tOut & "/gridtest.hyperxtalk")
+   check "stack saved", there is a file (tOut & "/gridtest.hyperxtalk"), true
+end runTests
+
+command runReload
+   local tRoot, tOut, tPackage, tGot
+   put $HXTGRID_ROOT into tRoot
+   put $HXTGRID_OUT into tOut
+   put tRoot & "/build/pkg/" & kWidgetKind into tPackage
+   load extension from file (tPackage & "/module.lcm") with resource path tPackage
+   go invisible stack (tOut & "/gridtest.hyperxtalk")
+   set the defaultStack to "GridTest"
+   put the gridData of widget "table" into tGot
+   check "reload rows", tGot[1]["name"], "Ada Lovelace"
+   check "reload columns", the columnWidths of widget "table", "0,110,50,64,86,90,76,36"
+   check "reload selection", the hilitedRow of widget "table", 2
+   check "reload sort", the sortColumn of widget "table" && the sortOrder of widget "table", "name ascending"
+   check "reload switches and colours", the allowEditing of widget "table" & "/" & the allowColumnResizing of widget "table" & "/" & the gridLineColor of widget "table", "true/false/200,180,160"
+   check "reload row ids", the rowIDs of widget "table", url ("file:" & tOut & "/ids.txt")
+   put the gridData of widget "tree" into tGot
+   check "reload tree", tGot[1]["children"][1]["children"][1]["name"], "To the bank.txt"
+   check "reload tree selection", the hilitedRow of widget "tree", "1.2"
+   check "reload strip", the gridLayout of widget "tabs" && the indicator of widget "segments" && the itemWidth of widget "carousel", "strip pill 150"
+   check "reload header off", the showHeader of widget "menu", false
+   export snapshot from rect (the rect of card 1 of stack "GridTest") of card 1 of stack "GridTest" to file (tOut & "/grids-reloaded.png") as PNG
+   check "reload snapshot written", there is a file (tOut & "/grids-reloaded.png"), true
+end runReload

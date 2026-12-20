@@ -1,0 +1,3 @@
+# build output: the compiled extension, the .lce package and test homes
+build/
+.DS_Store

@@ -1,0 +1,70 @@
+script "HXTGridMakeEditors"
+-- Makes the stacks of the inspector panes: for each, a stack named as the
+-- editor with a group "template" that the inspector copies. Run by build.sh
+-- in a headless (-ui) engine.
+-- Environment: MAKE_PKG (the built package folder), MAKE_LOG (messages)
+
+constant kKind = "com.hyperxtalk.widget.hxtgrid"
+
+on startup
+   local tError, tLog
+   try
+      makeEditors
+   catch tError
+      put "error:" && tError & return into tLog
+   end try
+   put tLog into url ("file:" & $MAKE_LOG)
+   quit
+end startup
+
+command makeEditors
+   local tWhich, tName, tButtons, tButton, tLabel, tX
+   load extension from file ($MAKE_PKG & "/module.lcm") with resource path $MAKE_PKG
+   create folder ($MAKE_PKG & "/editors")
+   repeat for each item tWhich in "columns,data"
+      put kKind & ".editor." & tWhich into tName
+      create invisible stack tName
+      set the defaultStack to tName
+      set the rect of stack tName to 100,100,460,460
+      create group "template"
+      set the margins of group "template" to 0
+      create widget "grid" as kKind in group "template"
+      set the rect of widget "grid" to 0,0,300,176
+      if tWhich is "columns" then
+         -- shown in place of the grid when the inspected grid is a strip
+         create field "note" in group "template"
+         set the rect of field "note" to 0,0,300,60
+         set the lockText of field "note" to true
+         set the traversalOn of field "note" to false
+         set the opaque of field "note" to false
+         set the showBorder of field "note" to false
+         set the dontWrap of field "note" to false
+         set the visible of field "note" to false
+         put "add,remove,up,down" into tButtons
+      else
+         put "add,remove" into tButtons
+      end if
+      put 0 into tX
+      repeat for each item tButton in tButtons
+         switch tButton
+            case "add"
+               put "+" into tLabel
+               break
+            case "remove"
+               put numToCodepoint(0x2212) into tLabel
+               break
+            case "up"
+               put numToCodepoint(0x2191) into tLabel
+               break
+            case "down"
+               put numToCodepoint(0x2193) into tLabel
+               break
+         end switch
+         create button tButton in group "template"
+         set the label of button tButton to tLabel
+         set the rect of button tButton to tX, 182, tX + 30, 206
+         add 34 to tX
+      end repeat
+      save stack tName as ($MAKE_PKG & "/editors/" & tName & ".livecode")
+   end repeat
+end makeEditors

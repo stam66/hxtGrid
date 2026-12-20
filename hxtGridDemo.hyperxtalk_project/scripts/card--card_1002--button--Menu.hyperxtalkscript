@@ -1,0 +1,4 @@
+-- HyperXTalk: button "Menu" in button id 1007 of card id 1002 of stack "hxtGridDemo"
+on mouseUp
+showDemoMenu the bottomLeft of me
+end mouseUp
