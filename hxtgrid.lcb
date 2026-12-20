@@ -270,7 +270,7 @@ use com.livecode.date
 
 metadata title is "hxtGrid"
 metadata author is "Stam Kapetanakis"
-metadata version is "0.3.0"
+metadata version is "0.3.1"
 metadata preferredSize is "420,260"
 metadata svgicon is "M4,0h40a4,4,0,0,1,4,4v40a4,4,0,0,1,-4,4h-40a4,4,0,0,1,-4,-4v-40a4,4,0,0,1,4,-4z M4,4v8h40v-8z M4,16v8h12v-8z M20,16v8h24v-8z M4,28v8h12v-8z M20,28v8h24v-8z M4,40v4h12v-4z M20,40v4h24v-4z"
 
