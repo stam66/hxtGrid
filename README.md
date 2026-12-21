@@ -163,7 +163,7 @@ The extension brings two panes of its own (in `editors/`, built by `build.sh`):
 
 After reinstalling a new build in a running IDE, the panes keep their old script until the IDE is restarted.
 
-## Not done yet (0.3.2)
+## Not done yet (0.3.3)
 
 - Inspector panes: not tried with tree rows (adding and removing work on top-level rows only); the other column keys (align, min/max width, badge colours) are script-only.
 
