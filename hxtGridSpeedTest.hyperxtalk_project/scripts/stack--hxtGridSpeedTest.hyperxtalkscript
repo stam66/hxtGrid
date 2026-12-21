@@ -1,0 +1,143 @@
+-- HyperXTalk: stack "hxtGridSpeedTest"
+-- hxtGrid and DataGrid speed test.
+-- "Run test" gives both grids the same rows, timing how long each takes to
+-- load them, then scrolls each from top to bottom in 100 steps and times that.
+
+constant kColumns = "name,city,age,member,status,score"
+constant kScrollSteps = 100
+
+on runSpeedTest
+   local tRows, tSource, tData, tStart, tHxtLoad, tDgLoad, tHxtScroll, tDgScroll, tError
+   put the label of button "Rows" into tRows
+   replace comma with empty in tRows
+   put word 1 of the label of button "Source" into tSource
+   clearGrids
+   showStatus "Making" && the label of button "Rows" && "rows..."
+   if tSource is "Array" then
+      put testArray(tRows) into tData
+   else
+      put testText(tRows) into tData
+   end if
+
+   try
+      showStatus "Loading the hxtGrid..."
+      put the milliseconds into tStart
+      if tSource is "Array" then
+         set the gridData of widget "hxtGrid" to tData
+      else
+         set the gridText of widget "hxtGrid" to tData
+      end if
+      put the milliseconds - tStart into tHxtLoad
+
+      showStatus "Loading the DataGrid..."
+      put the milliseconds into tStart
+      if tSource is "Array" then
+         set the dgData of group "DataGrid" to tData
+      else
+         set the dgText of group "DataGrid" to tData
+      end if
+      put the milliseconds - tStart into tDgLoad
+
+      showStatus "Scrolling the hxtGrid..."
+      put scrollTime("hxtGrid") into tHxtScroll
+      showStatus "Scrolling the DataGrid..."
+      put scrollTime("DataGrid") into tDgScroll
+   catch tError
+      showStatus "The test stopped with an error:" && line 1 of tError
+      exit runSpeedTest
+   end try
+
+   put resultText(the numberOfRows of widget "hxtGrid", tSource, tHxtLoad, tHxtScroll) into field "hxtResult"
+   put resultText(the dgNumberOfLines of group "DataGrid", tSource, tDgLoad, tDgScroll) into field "dgResult"
+   showStatus "Done:" && the label of button "Rows" && "rows, loaded from" && toLower(tSource) & "."
+end runSpeedTest
+
+-- Scrolls a grid from its top to its bottom in kScrollSteps steps and gives
+-- the time that took. The screen is not locked, so each step is drawn.
+function scrollTime pKind
+   local tMax, tStep, tStart, tTime
+   if pKind is "hxtGrid" then
+      put max(0, the formattedHeight of widget "hxtGrid" - the height of widget "hxtGrid") into tMax
+      set the scroll of widget "hxtGrid" to 0
+   else
+      put max(0, the dgFormattedHeight of group "DataGrid" - the height of group "DataGrid") into tMax
+      set the dgVScroll of group "DataGrid" to 0
+   end if
+   wait 100 milliseconds with messages
+   put the milliseconds into tStart
+   repeat with tStep = 1 to kScrollSteps
+      if pKind is "hxtGrid" then
+         set the scroll of widget "hxtGrid" to round(tStep * tMax / kScrollSteps)
+      else
+         set the dgVScroll of group "DataGrid" to round(tStep * tMax / kScrollSteps)
+      end if
+   end repeat
+   put the milliseconds - tStart into tTime
+   if pKind is "hxtGrid" then
+      set the scroll of widget "hxtGrid" to 0
+   else
+      set the dgVScroll of group "DataGrid" to 0
+   end if
+   return tTime
+end scrollTime
+
+function resultText pRows, pSource, pLoad, pScroll
+   local tText
+   put "Rows loaded:" & tab & withCommas(pRows) & return into tText
+   put "Load from" && toLower(pSource) & ":" & tab & withCommas(pLoad) && "ms" & return after tText
+   put "Scroll," && kScrollSteps && "steps:" & tab & withCommas(pScroll) && "ms" & return after tText
+   put "One scroll step:" & tab & round(pScroll / kScrollSteps, 1) && "ms" after tText
+   return tText
+end resultText
+
+function withCommas pNumber
+   local tText, tOut
+   put pNumber into tText
+   repeat while the length of tText > 3
+      put comma & char -3 to -1 of tText before tOut
+      delete char -3 to -1 of tText
+   end repeat
+   return tText & tOut
+end withCommas
+
+command showStatus pText
+   put pText into field "Status"
+   -- let the window show the message before the next slow step
+   wait 0 milliseconds with messages
+end showStatus
+
+-- The same rows for both grids: an array numbered from 1, each row keyed by
+-- column name.
+function testArray pRows
+   local tData, i
+   repeat with i = 1 to pRows
+      put "Person" && random(1000000) into tData[i]["name"]
+      put "City" && (i mod 500) into tData[i]["city"]
+      put random(100) into tData[i]["age"]
+      put (i mod 2 is 0) into tData[i]["member"]
+      put item (i mod 3 + 1) of "Active,Inactive,Pending" into tData[i]["status"]
+      put random(100) into tData[i]["score"]
+   end repeat
+   return tData
+end testArray
+
+-- The same rows as text: a line for each row, the cells separated by tabs.
+function testText pRows
+   local tText, i
+   repeat with i = 1 to pRows
+      put "Person" && random(1000000) & tab & "City" && (i mod 500) & tab & random(100) & tab \
+            & (i mod 2 is 0) & tab & item (i mod 3 + 1) of "Active,Inactive,Pending" & tab & random(100) & return after tText
+   end repeat
+   delete char -1 of tText
+   return tText
+end testText
+
+-- Empties both grids. Do this before saving the stack: the rows are saved
+-- with it.
+command clearGrids
+   set the gridData of widget "hxtGrid" to empty
+   set the dgData of group "DataGrid" to empty
+   put empty into field "hxtResult"
+   put empty into field "dgResult"
+   put "Choose the number of rows and where they come from, then click Run test." into field "Status"
+end clearGrids

@@ -21,6 +21,12 @@ The extension has to be installed first, because the project holds grids.
 The carousel's pictures are in the project's `media` folder; the stack
 points the carousel at them when it opens, so the project can be moved.
 
+`hxtGridSpeedTest.hyperxtalk_project` puts an hxtGrid beside a DataGrid.
+Choose the number of rows and whether they are loaded from an array or from
+text, then click Run test: it times each grid loading the same rows and then
+scrolling from top to bottom in 100 steps. Click Clear before saving it,
+since the rows are saved with the stack.
+
 ## A table
 
     put "name,city,age" into tNames
