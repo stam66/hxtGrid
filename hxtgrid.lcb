@@ -3917,7 +3917,10 @@ public handler OnMouseScroll(in pDeltaX as Real, in pDeltaY as Real) returns not
 			subtract pDeltaY * tStep from mScrollX
 		end if
 	else
-		subtract pDeltaY * tStep from mScrollY
+		-- Up and down go the way the system's scrolling goes, as the
+		-- datagrid and fields do in the IDE: the engine's up is the
+		-- opposite of that here. Sideways is left as the engine gives it.
+		add pDeltaY * tStep to mScrollY
 		subtract pDeltaX * tStep from mScrollX
 	end if
 	clampScroll()
