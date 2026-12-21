@@ -226,7 +226,72 @@ command longListChecks
    set the gridData of widget "long" to "some text"
    check "long: text gives no rows", the numberOfRows of widget "long", 0
    delete widget "long"
+   rawTextChecks
 end longListChecks
+
+-- Rows set as text are kept as text until something needs real rows: what
+-- can be read before that must be the same as after.
+command rawTextChecks
+   local tText, i, j, tBefore, tAfter, tData
+   create widget "raw" as kWidgetKind
+   set the rect of widget "raw" to 20,400,620,560
+   repeat with i = 1 to 300
+      repeat with j = 1 to (i mod 5) + 1
+         put "r" & i & "c" & j & tab after tText
+      end repeat
+      delete char -1 of tText
+      put return after tText
+   end repeat
+   delete char -1 of tText
+   set the gridText of widget "raw" to tText
+   check "raw: rows and columns", the numberOfRows of widget "raw" & "/" & the columnNames of widget "raw", "300/column1,column2,column3,column4,column5"
+   check "raw: a cell", the cellValue of element "column2" of element 9 of widget "raw", "r9c2"
+   check "raw: a cell the line does not have", the cellValue of element "column5" of element 10 of widget "raw", empty
+   check "raw: no row past the end", the cellValue of element "column1" of element 301 of widget "raw", empty
+   set the hilitedRow of widget "raw" to 250
+   check "raw: selection", the hilitedRow of widget "raw", 250
+   set the scrollToRow of widget "raw" to 200
+   check "raw: scrolled to a row", item 1 of the visibleRows of widget "raw" <= 200 and item 2 of the visibleRows of widget "raw" >= 200, true
+   set the columnWidth of element "column2" of widget "raw" to 140
+   set the columnLabel of element 1 of widget "raw" to "First"
+   put the rowData of element 3 of widget "raw" into tData
+   check "raw: one row as an array", tData["column4"], "r3c4"
+   put the gridText of widget "raw" into tBefore
+   check "raw: text has every line", the number of lines of tBefore, 300
+   check "raw: lines filled out to the columns", line 10 of tBefore, "r10c1" & tab & tab & tab & tab
+   check "raw: a full line is left as it is", line 4 of tBefore, "r4c1" & tab & "r4c2" & tab & "r4c3" & tab & "r4c4" & tab & "r4c5"
+   -- reading the data makes real rows: everything must read the same after
+   put the gridData of widget "raw" into tData
+   check "raw: data has every row", the number of elements of tData & "/" & tData[9]["column2"] & "/" & (tData[9]["rowID"] > 0), "300/r9c2/true"
+   put the gridText of widget "raw" into tAfter
+   check "raw: the same text before and after", tAfter is tBefore, true
+   check "raw: selection kept", the hilitedRow of widget "raw", 250
+   check "raw: width and label kept", the columnWidth of element "column2" of widget "raw" & "/" & the columnLabel of element 1 of widget "raw", "140/First"
+   -- changes made straight after setting the text
+   set the gridText of widget "raw" to tText
+   set the cellValue of element "column1" of element 2 of widget "raw" to "changed"
+   check "raw: a cell changed", the cellValue of element "column1" of element 2 of widget "raw" & "/" & the cellValue of element "column1" of element 3 of widget "raw" & "/" & the numberOfRows of widget "raw", "changed/r3c1/300"
+   set the gridText of widget "raw" to tText
+   set the deleteRow of widget "raw" to 1
+   check "raw: a row deleted", the numberOfRows of widget "raw" & "/" & the cellValue of element "column1" of element 1 of widget "raw", "299/r2c1"
+   set the gridText of widget "raw" to tText
+   set the addText of widget "raw" to "x" & tab & "y" & tab & "z" & tab & "p" & tab & "q" & tab & "wide"
+   check "raw: text added, with a new column", the numberOfRows of widget "raw" & "/" & the cellValue of element "column6" of element 301 of widget "raw" & "/" & the cellValue of element "column1" of element 300 of widget "raw", "301/wide/r300c1"
+   set the gridText of widget "raw" to tText
+   set the sortColumn of widget "raw" to "column1"
+   check "raw: sorted", the cellValue of element "column1" of element 1 of widget "raw" & "/" & the cellValue of element "column1" of element 300 of widget "raw", "r100c1/r9c1"
+   set the sortColumn of widget "raw" to empty
+   set the gridText of widget "raw" to tText
+   check "raw: found by value", the findRow of element "r77c1" of element "column1" of widget "raw", 77
+   set the gridText of widget "raw" to tText
+   check "raw: ids", the number of items of the rowIDs of widget "raw", 300
+   set the gridText of widget "raw" to tText
+   set the columnNames of widget "raw" to "a,b,c,d,e,f"
+   check "raw: columns renamed keep their cells", the cellValue of element "b" of element 9 of widget "raw", "r9c2"
+   set the gridText of widget "raw" to empty
+   check "raw: empty text", the numberOfRows of widget "raw", 0
+   delete widget "raw"
+end rawTextChecks
 
 command runTests
    local tRoot, tOut, tPackage, tData, tGot, tCols, tTree, tItems, tAssets, tName

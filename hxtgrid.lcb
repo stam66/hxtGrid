@@ -332,6 +332,12 @@ if a line has more items than there are columns, columns named column1,
 column2 and so on are added. A cell cannot hold a tab or a return here;
 use the <gridData> for that. The datagrid's name is dgText.
 
+Setting it is quick however long the text is: the lines are kept as text,
+and the cells of a line are made only when it is drawn or read. The first
+thing that needs every row as a row (a sort, a change to a row, a search,
+the row ids, the <gridData>, a column renamed or moved, saving the stack)
+makes them all, once, which takes about as long as setting the <gridData>.
+
 Example:
 set the columnNames of widget "People" to "name,city"
 set the gridText of widget "People" to "Ada" & tab & "London" & return & "Alan" & tab & "Wilmslow"
@@ -2384,6 +2390,11 @@ constant kIDKey is "rowID"
 
 private variable mColumns as List
 private variable mRows as List
+-- Rows set as text are kept as their lines, in mRaw, while mRawOn: the cells
+-- of a line are only made when it is drawn or read. needRows() turns them all
+-- into rows in mRows the first time something needs real rows.
+private variable mRaw as List
+private variable mRawOn as Boolean
 private variable mAutoColumns as Boolean
 private variable mLayout as String
 private variable mMultiHilite as Boolean
@@ -2456,6 +2467,8 @@ private variable mDoomed as List
 private handler setDefaults() returns nothing
 	put [] into mColumns
 	put [] into mRows
+	put [] into mRaw
+	put false into mRawOn
 	put true into mAutoColumns
 	put "table" into mLayout
 	put false into mMultiHilite
@@ -2522,6 +2535,7 @@ public handler OnCreate() returns nothing
 end handler
 
 public handler OnSave(out rProperties as Array)
+	needRows()
 	needIDs()
 	put the empty array into rProperties
 	put mColumns into rProperties["gridColumns"]
@@ -2559,6 +2573,8 @@ public handler OnLoad(in pProperties as Array)
 	end if
 	if "gridData" is among the keys of pProperties then
 		put normalRows(pProperties["gridData"]) into mRows
+		put [] into mRaw
+		put false into mRawOn
 		put true into mIDsDirty
 		put true into mMaybeTree
 	end if
@@ -4173,6 +4189,63 @@ end handler
 
 -- The row showing at pIndex: its path, level, the row itself, whether it has
 -- children and whether it is open.
+-- The row a line of text stands for: its cells under the column names, in
+-- column order.
+private handler rowOfLine(in pLine as String) returns Array
+	variable tCells as List
+	split pLine by "\t" into tCells
+	variable tRow as Array
+	put the empty array into tRow
+	variable tIndex as Number
+	repeat with tIndex from 1 up to minOf(the number of elements in tCells, the number of elements in mColumns)
+		variable tColumn as Array
+		put mColumns[tIndex] into tColumn
+		put tCells[tIndex] into tRow[stringOf(tColumn, "name")]
+	end repeat
+	return tRow
+end handler
+
+-- Makes rows of the lines kept as text. Called by every handler that works
+-- on mRows; the rows showing and their count stay as they are.
+private handler needRows() returns nothing
+	if not mRawOn then
+		return
+	end if
+	variable tNames as List
+	put [] into tNames
+	variable tColumn as Array
+	repeat for each element tColumn in mColumns
+		push stringOf(tColumn, "name") onto tNames
+	end repeat
+	variable tCount as Number
+	put the number of elements in tNames into tCount
+	variable tRows as List
+	put [] into tRows
+	variable tRowsDone as List
+	put [] into tRowsDone
+	variable tLine as String
+	variable tCells as List
+	repeat for each element tLine in mRaw
+		split tLine by "\t" into tCells
+		variable tRow as Array
+		put the empty array into tRow
+		variable tIndex as Number
+		repeat with tIndex from 1 up to minOf(the number of elements in tCells, tCount)
+			put tCells[tIndex] into tRow[tNames[tIndex]]
+		end repeat
+		push tRow onto tRows
+		if the number of elements in tRows >= 128 then
+			push tRows onto tRowsDone
+			put [] into tRows
+		end if
+	end repeat
+	put joinedList(tRowsDone, tRows) into mRows
+	put [] into mRaw
+	put false into mRawOn
+	put true into mIDsDirty
+	put false into mMaybeTree
+end handler
+
 private handler entryAt(in pIndex as Number) returns Array
 	if not mFlatLazy then
 		return mFlat[pIndex]
@@ -4181,7 +4254,11 @@ private handler entryAt(in pIndex as Number) returns Array
 	put the empty array into tEntry
 	put wholeString(pIndex) into tEntry["path"]
 	put 0 into tEntry["level"]
-	put mRows[pIndex] into tEntry["row"]
+	if mRawOn then
+		put rowOfLine(mRaw[pIndex]) into tEntry["row"]
+	else
+		put mRows[pIndex] into tEntry["row"]
+	end if
 	put false into tEntry["kids"]
 	put false into tEntry["open"]
 	return tEntry
@@ -4190,6 +4267,9 @@ end handler
 -- Rebuilds the list of rows that are showing.
 private handler flattenRows() returns nothing
 	-- a column that shows the ids needs them now
+	if mRawOn and hasIDColumn() then
+		needRows()
+	end if
 	if mIDsDirty and hasIDColumn() then
 		put false into mIDsDirty
 		variable tIgnored as Boolean
@@ -4198,7 +4278,7 @@ private handler flattenRows() returns nothing
 	put [] into mFlat
 	put [] into mFlatDone
 	put false into mIsTree
-	if mMaybeTree then
+	if mMaybeTree and not mRawOn then
 		put anyChildren(mRows) into mMaybeTree
 	end if
 	if mMaybeTree then
@@ -4209,7 +4289,11 @@ private handler flattenRows() returns nothing
 		put the number of elements in mFlat into mFlatCount
 	else
 		put true into mFlatLazy
-		put the number of elements in mRows into mFlatCount
+		if mRawOn then
+			put the number of elements in mRaw into mFlatCount
+		else
+			put the number of elements in mRows into mFlatCount
+		end if
 	end if
 	put 0 into mHoverRow
 	put true into mDirty
@@ -4267,6 +4351,15 @@ private handler rowAtPath(in pPath as String) returns optional Array
 	if the number of elements in tNumbers is 0 then
 		return nothing
 	end if
+	if mRawOn then
+		-- rows kept as text have no children: the path is a row number
+		variable tOnly as Number
+		put tNumbers[1] into tOnly
+		if the number of elements in tNumbers > 1 or tOnly < 1 or tOnly > the number of elements in mRaw then
+			return nothing
+		end if
+		return rowOfLine(mRaw[tOnly])
+	end if
 	variable tRows as List
 	put mRows into tRows
 	variable tRow as Array
@@ -4304,6 +4397,7 @@ private handler rowsWithValue(in pRows as List, in pPath as List, in pDepth as N
 end handler
 
 private handler setRowValue(in pPath as String, in pKey as String, in pValue as any) returns nothing
+	needRows()
 	variable tNumbers as List
 	put pathList(pPath) into tNumbers
 	if the number of elements in tNumbers is 0 then
@@ -4320,6 +4414,7 @@ end handler
 
 -- One text column for each element of the first row.
 private handler makeColumnsFromRows() returns nothing
+	needRows()
 	put [] into mColumns
 	if the number of elements in mRows is 0 then
 		return
@@ -4411,6 +4506,7 @@ end handler
 -- Sorts the rows, and each row's children, by the sort column. The rows
 -- that are selected are marked first and found again afterwards.
 private handler sortRows() returns nothing
+	needRows()
 	endEdit(true)
 	if mSortColumn is "" then
 		return
@@ -4611,6 +4707,7 @@ private handler loadImages() returns nothing
 	if the number of elements in tNames is 0 then
 		return
 	end if
+	needRows()
 	loadImagesOf(mRows, tNames)
 end handler
 
@@ -4933,6 +5030,7 @@ private handler hasChanged() returns nothing
 end handler
 
 private handler getGridData() returns List
+	needRows()
 	needIDs()
 	return mRows
 end handler
@@ -4959,6 +5057,8 @@ end handler
 private handler setGridRowList(in pValue as optional List) returns nothing
 	endEdit(false)
 	put normalRows(pValue) into mRows
+	put [] into mRaw
+	put false into mRawOn
 	put true into mIDsDirty
 	put not mCameClean into mMaybeTree
 	if mAutoColumns then
@@ -4982,6 +5082,39 @@ private handler getGridText() returns String
 	put [] into tLines
 	variable tLinesDone as List
 	put [] into tLinesDone
+	if mRawOn then
+		-- the lines as they were set, each filled out to the number of columns
+		variable tWidth as Number
+		put the number of elements in mColumns into tWidth
+		variable tPads as List
+		put [""] into tPads
+		variable tPad as String
+		put "" into tPad
+		variable tStep as Number
+		repeat with tStep from 1 up to tWidth
+			put tPad & "\t" into tPad
+			push tPad onto tPads
+		end repeat
+		variable tRawLine as String
+		variable tRawCells as List
+		repeat for each element tRawLine in mRaw
+			split tRawLine by "\t" into tRawCells
+			variable tHas as Number
+			put maxOf(1, the number of elements in tRawCells) into tHas
+			if tHas < tWidth then
+				put tRawLine & tPads[tWidth - tHas + 1] into tRawLine
+			end if
+			push tRawLine onto tLines
+			if the number of elements in tLines >= 128 then
+				push tLines onto tLinesDone
+				put [] into tLines
+			end if
+		end repeat
+		put joinedList(tLinesDone, tLines) into tLines
+		variable tRawText as String
+		combine tLines with "\n" into tRawText
+		return tRawText
+	end if
 	variable tRow as Array
 	repeat for each element tRow in mRows
 		variable tCells as List
@@ -5014,32 +5147,22 @@ private handler setGridText(in pValue as String) returns nothing
 	put 0 into tMost
 	repeat for each element tLine in tLines
 		split tLine by "\t" into tCells
-		put maxOf(tMost, the number of elements in tCells) into tMost
+		if the number of elements in tCells > tMost then
+			put the number of elements in tCells into tMost
+		end if
 	end repeat
 	repeat while the number of elements in mColumns < tMost
 		push newColumn("column" & wholeString(the number of elements in mColumns + 1)) onto mColumns
 	end repeat
 	put false into mAutoColumns
 
-	variable tRows as List
-	put [] into tRows
-	variable tRowsDone as List
-	put [] into tRowsDone
-	repeat for each element tLine in tLines
-		split tLine by "\t" into tCells
-		variable tRow as Array
-		put the empty array into tRow
-		variable tIndex as Number
-		repeat with tIndex from 1 up to the number of elements in tCells
-			variable tColumn as Array
-			put mColumns[tIndex] into tColumn
-			put tCells[tIndex] into tRow[stringOf(tColumn, "name")]
-		end repeat
-		pushOnto(tRowsDone, tRows, tRow)
-	end repeat
-	put joinedList(tRowsDone, tRows) into mRows
+	-- the lines are kept as they are: needRows() makes rows of them when
+	-- something needs more than the rows showing
+	put [] into mRows
+	put tLines into mRaw
+	put true into mRawOn
 	put true into mIDsDirty
-	put true into mMaybeTree
+	put false into mMaybeTree
 	put the empty array into mSelected
 	put 0 into mAnchor
 	flattenRows()
@@ -5054,10 +5177,33 @@ private handler getGridColumns() returns List
 	return mColumns
 end handler
 
+-- Whether pColumns has the names of the columns now, in the same order.
+private handler sameColumnNames(in pColumns as List) returns Boolean
+	if the number of elements in pColumns is not the number of elements in mColumns then
+		return false
+	end if
+	variable tIndex as Number
+	repeat with tIndex from 1 up to the number of elements in pColumns
+		variable tNew as Array
+		variable tOld as Array
+		put pColumns[tIndex] into tNew
+		put mColumns[tIndex] into tOld
+		if stringOf(tNew, "name") is not stringOf(tOld, "name") then
+			return false
+		end if
+	end repeat
+	return true
+end handler
+
 private handler setGridColumns(in pValue as optional any) returns nothing
 	endEdit(false)
 	variable tColumns as List
 	put normalColumns(pValue) into tColumns
+	-- rows kept as text go by the place of each column: they can stay as text
+	-- only while the names and their order stay
+	if mRawOn and not sameColumnNames(tColumns) then
+		needRows()
+	end if
 	-- a column renamed in place takes its cells along
 	variable tRenamed as Boolean
 	put false into tRenamed
@@ -5141,6 +5287,7 @@ private handler getColumnNames() returns String
 end handler
 
 private handler setColumnNames(in pValue as String) returns nothing
+	needRows()
 	variable tNames as List
 	put [] into tNames
 	if pValue is not "" then
@@ -5459,6 +5606,7 @@ end handler
 
 -- Marks the selected rows, so that the selection can follow them.
 private handler markSelection() returns nothing
+	needRows()
 	variable tPath as String
 	repeat for each key tPath in mSelected
 		variable tNumbers as List
@@ -5472,6 +5620,7 @@ end handler
 
 -- After the rows changed: the selection back on its rows, and the rest.
 private handler rowsChanged(in pSort as Boolean) returns nothing
+	needRows()
 	put the empty array into mSelected
 	if mMarked then
 		put unmarkedRows(mRows, "") into mRows
@@ -5544,6 +5693,7 @@ private handler normalRow(in pValue as optional any) returns Array
 end handler
 
 private handler insertRowAt(in pPath as String, in pValue as optional any) returns nothing
+	needRows()
 	variable tNumbers as List
 	put pathList(pPath) into tNumbers
 	if the number of elements in tNumbers is 0 then
@@ -5569,6 +5719,7 @@ private handler insertRowAt(in pPath as String, in pValue as optional any) retur
 end handler
 
 private handler setAddRow(in pValue as optional any) returns nothing
+	needRows()
 	insertRowAt(wholeString(the number of elements in mRows + 1), pValue)
 end handler
 
@@ -5577,6 +5728,7 @@ public handler SetAddRowOfElement(in pPath as List, in pValue as optional any) r
 end handler
 
 private handler setDeleteRow(in pValue as String) returns nothing
+	needRows()
 	endEdit(true)
 	variable tPaths as List
 	split pValue by "," into tPaths
@@ -5626,6 +5778,7 @@ private handler setScrollToRow(in pValue as String) returns nothing
 		variable tAboveRow as optional Array
 		put rowAtPath(pathOfElements(tAbove)) into tAboveRow
 		if tAboveRow is not nothing and not boolIn(tAboveRow, "expanded", false) then
+			needRows()
 			put rowsWithValue(mRows, tAbove, 1, "expanded", true) into mRows
 			put true into tChanged
 		end if
@@ -5682,6 +5835,7 @@ public handler GetRowDataOfElement(in pPath as List) returns optional any
 end handler
 
 public handler SetRowDataOfElement(in pPath as List, in pValue as optional any) returns nothing
+	needRows()
 	needIDs()
 	variable tPath as String
 	put pathOfElements(pPath) into tPath
@@ -5854,6 +6008,7 @@ end handler
 -- (an array of every id would be copied whole each time one is added). The
 -- rows are only rebuilt when a row has no id or shares one.
 private handler ensureIDs() returns Boolean
+	needRows()
 	variable tIDs as List
 	put [] into tIDs
 	variable tIDsDone as List
@@ -5919,6 +6074,7 @@ private handler pathInRows(in pRows as List, in pID as Number, in pPrefix as Str
 end handler
 
 private handler pathOfID(in pText as String) returns String
+	needRows()
 	needIDs()
 	variable tID as optional Number
 	put trimmedText(pText) parsed as number into tID
@@ -6045,6 +6201,7 @@ private handler idsInto(in pRows as List, inout xDone as List, inout xIDs as Lis
 end handler
 
 private handler getRowIDs() returns String
+	needRows()
 	needIDs()
 	variable tIDs as List
 	put [] into tIDs
@@ -6584,6 +6741,7 @@ private handler findInRows(in pRows as List, in pName as String, in pValue as St
 end handler
 
 public handler GetFindRowOfElement(in pPath as List) returns String
+	needRows()
 	variable tName as String
 	variable tValue as String
 	variable tCount as Number
@@ -6622,6 +6780,7 @@ public handler GetFindIDOfElement(in pPath as List) returns String
 end handler
 
 private handler setAddText(in pValue as String) returns nothing
+	needRows()
 	if pValue is "" then
 		return
 	end if
@@ -6776,6 +6935,9 @@ private handler setOwnShade(in pName as String, in pValue as String) returns not
 end handler
 
 private handler getNumberOfRows() returns Number
+	if mRawOn then
+		return the number of elements in mRaw
+	end if
 	return the number of elements in mRows
 end handler
 
