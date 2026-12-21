@@ -3144,32 +3144,104 @@ private handler paintRows() returns nothing
 	variable tTreeColumn as Number
 	put firstColumn() into tTreeColumn
 
+	-- worked out once for the whole paint, not for every cell: the colours,
+	-- and for each column its name, how it is aligned and whether it is drawn
+	-- as plain text
+	variable tInk as Color
+	put shadeOf("ink") into tInk
+	variable tFaint as Color
+	put shadeOf("faint") into tFaint
+	variable tLineColor as Color
+	put shadeOf("line") into tLineColor
+	variable tInkPaint as Paint
+	put solid paint with tInk into tInkPaint
+	variable tFaintPaint as Paint
+	put solid paint with tFaint into tFaintPaint
+	variable tAltColor as Color
+	put shadeOf("alt") into tAltColor
+	variable tNames as List
+	put [] into tNames
+	variable tAligns as List
+	put [] into tAligns
+	variable tPlain as List
+	put [] into tPlain
+	variable tNumbered as List
+	put [] into tNumbered
+	variable tEach as Array
+	repeat for each element tEach in mColumns
+		variable tKind as String
+		put stringOf(tEach, "type") into tKind
+		push stringOf(tEach, "name") onto tNames
+		push alignOf(tEach) onto tAligns
+		push not (tKind is in ["boolean", "icon", "image", "color", "progress", "badge", "button"]) onto tPlain
+		push tKind is "index" onto tNumbered
+	end repeat
+	-- the columns that can be seen, and where each starts and ends
+	variable tShown as List
+	put [] into tShown
+	variable tLefts as List
+	put [] into tLefts
+	variable tRights as List
+	put [] into tRights
+	variable tPlace as Number
+	repeat with tPlace from 1 up to the number of elements in mColumns
+		variable tStarts as Number
+		put mColLeft[tPlace] - mScrollX into tStarts
+		push tStarts onto tLefts
+		push tStarts + mColWidth[tPlace] onto tRights
+		if mColWidth[tPlace] > 0 and tStarts <= tWidth and tStarts + mColWidth[tPlace] >= 0 then
+			push tPlace onto tShown
+		end if
+	end repeat
+	variable tAnyChosen as Boolean
+	put the number of elements in the keys of mSelected > 0 into tAnyChosen
+	set the font of this canvas to tFont
+
+	variable tNoLine as List
+	put [] into tNoLine
 	variable tIndex as Number
 	repeat with tIndex from tFirst up to tLast
 		variable tEntry as Array
-		put entryAt(tIndex) into tEntry
 		variable tRow as Array
-		put tEntry["row"] into tRow
+		if mFlatLazy then
+			-- no tree: the row is all that is needed
+			if mRawOn then
+				put rowOfLine(mRaw[tIndex]) into tRow
+			else
+				put mRows[tIndex] into tRow
+			end if
+		else
+			put entryAt(tIndex) into tEntry
+			put tEntry["row"] into tRow
+		end if
 		variable tTop as Number
 		put tHead + (tIndex - 1) * mRowHeight - mScrollY into tTop
 		variable tBand as Rectangle
 		put rectangle [0, tTop, tWidth, tTop + mRowHeight] into tBand
 
 		if boolIn(tRow, "separator", false) then
-			set the paint of this canvas to solid paint with shadeOf("line")
+			set the paint of this canvas to solid paint with tLineColor
 			fill rectangle path of rectangle [kPad, tTop + mRowHeight / 2 - 0.5, tWidth - kPad, tTop + mRowHeight / 2 + 0.5] on this canvas
+			push tIndex onto tNoLine
 			next repeat
 		end if
 
 		variable tEnabled as Boolean
 		put boolIn(tRow, "enabled", true) into tEnabled
 		variable tChosen as Boolean
-		variable tPath as String
-		put tEntry["path"] into tPath
-		put tPath is among the keys of mSelected into tChosen
+		put false into tChosen
+		if tAnyChosen then
+			variable tPath as String
+			if mFlatLazy then
+				put wholeString(tIndex) into tPath
+			else
+				put tEntry["path"] into tPath
+			end if
+			put tPath is among the keys of mSelected into tChosen
+		end if
 
 		if mAlternate and tIndex mod 2 is 0 then
-			set the paint of this canvas to solid paint with shadeOf("alt")
+			set the paint of this canvas to solid paint with tAltColor
 			fill rectangle path of tBand on this canvas
 		end if
 		if tChosen then
@@ -3180,18 +3252,20 @@ private handler paintRows() returns nothing
 			fill rectangle path of tBand on this canvas
 		end if
 
+		-- the colour of the row's text, set once: a cell that is not plain
+		-- text paints inside a saved state and leaves it as it was
+		if tEnabled then
+			set the paint of this canvas to tInkPaint
+		else
+			set the paint of this canvas to tFaintPaint
+		end if
+
 		variable tColumnIndex as Number
-		repeat with tColumnIndex from 1 up to the number of elements in mColumns
-			if mColWidth[tColumnIndex] <= 0 then
-				next repeat
-			end if
+		repeat for each element tColumnIndex in tShown
 			variable tLeft as Number
-			put mColLeft[tColumnIndex] - mScrollX into tLeft
-			if tLeft > tWidth or tLeft + mColWidth[tColumnIndex] < 0 then
-				next repeat
-			end if
+			put tLefts[tColumnIndex] into tLeft
 			variable tCell as Rectangle
-			put rectangle [tLeft + kPad, tTop, tLeft + mColWidth[tColumnIndex] - kPad, tTop + mRowHeight] into tCell
+			put rectangle [tLeft + kPad, tTop, tRights[tColumnIndex] - kPad, tTop + mRowHeight] into tCell
 
 			if tColumnIndex is tTreeColumn and mIsTree then
 				variable tLevel as Number
@@ -3200,23 +3274,75 @@ private handler paintRows() returns nothing
 				put the left of tCell + tLevel * kIndent + 6 into tMarkX
 				if tEntry["kids"] then
 					paintDisclosure(tMarkX, tTop + mRowHeight / 2, tEntry["open"])
+					if tEnabled then
+						set the paint of this canvas to tInkPaint
+					else
+						set the paint of this canvas to tFaintPaint
+					end if
 				end if
 				put rectangle [tMarkX + 10, tTop, the right of tCell, tTop + mRowHeight] into tCell
 			end if
 
 			if the width of tCell > 2 then
-				save state of this canvas
-				clip to rectangle [tLeft, tTop, tLeft + mColWidth[tColumnIndex], tTop + mRowHeight] on this canvas
-				paintCell(mColumns[tColumnIndex], tRow, tIndex, tCell, tEnabled, tFont)
-				restore state of this canvas
+				if tPlain[tColumnIndex] then
+					-- plain text is cut to fit its cell, so it needs no clip
+					variable tText as String
+					if tNumbered[tColumnIndex] then
+						put wholeString(tIndex) into tText
+					else
+						-- a cell that is already text is taken as it is
+						variable tName as String
+						put tNames[tColumnIndex] into tName
+						put "" into tText
+						if tName is among the keys of tRow then
+							variable tValue as optional any
+							put tRow[tName] into tValue
+							if tValue is a string then
+								put tValue into tText
+							else
+								put stringOf(tRow, tName) into tText
+							end if
+						end if
+					end if
+					if tText is not "" then
+						-- only text too wide for its cell is cut
+						if the width of (the layout bounds of text tText with tFont) > the width of tCell then
+							put cutToWidth(tText, tFont, the width of tCell) into tText
+						end if
+					end if
+					if tText is not "" then
+						variable tAlign as String
+						put tAligns[tColumnIndex] into tAlign
+						if tAlign is "left" then
+							fill text tText at left of tCell on this canvas
+						else if tAlign is "right" then
+							fill text tText at right of tCell on this canvas
+						else
+							fill text tText at center of tCell on this canvas
+						end if
+					end if
+				else
+					save state of this canvas
+					clip to rectangle [tLeft, tTop, tLeft + mColWidth[tColumnIndex], tTop + mRowHeight] on this canvas
+					paintCell(mColumns[tColumnIndex], tRow, tIndex, tCell, tEnabled, tFont)
+					restore state of this canvas
+				end if
 			end if
 		end repeat
 
-		if mHGrid then
-			set the paint of this canvas to solid paint with shadeOf("line")
-			fill rectangle path of rectangle [0, tTop + mRowHeight - 1, tWidth, tTop + mRowHeight] on this canvas
-		end if
 	end repeat
+
+	if mHGrid then
+		-- the lines under the rows, in one go; a separator row has none
+		set the paint of this canvas to solid paint with tLineColor
+		repeat with tIndex from tFirst up to tLast
+			if not (tIndex is in tNoLine) then
+				variable tUnder as Number
+				put tHead + tIndex * mRowHeight - mScrollY into tUnder
+				fill rectangle path of rectangle [0, tUnder - 1, tWidth, tUnder] on this canvas
+			end if
+		end repeat
+	end if
 
 	if mVGrid then
 		set the paint of this canvas to solid paint with shadeOf("line")
