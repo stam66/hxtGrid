@@ -270,7 +270,7 @@ use com.livecode.date
 
 metadata title is "hxtGrid"
 metadata author is "Stam Kapetanakis"
-metadata version is "0.3.3"
+metadata version is "0.3.4"
 metadata preferredSize is "420,260"
 metadata svgicon is "M4,0h40a4,4,0,0,1,4,4v40a4,4,0,0,1,-4,4h-40a4,4,0,0,1,-4,-4v-40a4,4,0,0,1,4,-4z M4,4v8h40v-8z M4,16v8h12v-8z M20,16v8h24v-8z M4,28v8h12v-8z M20,28v8h24v-8z M4,40v4h12v-4z M20,40v4h24v-4z"
 
@@ -1179,6 +1179,25 @@ Related: gridData (property)
 **/
 property gridRowList get getGridData set setGridRowList
 metadata gridRowList.user_visible is "false"
+
+/**
+Syntax: set the sortedRowList of <widget> to <pRows>
+
+Summary: Part of how sorting works, not for scripts
+
+Description:
+While the grid sorts rows that have no children, the engine puts the rows
+in order in script and hands them back through this property. Setting it
+at any other time does nothing, and reading it gives empty. To sort the
+rows set the <sortColumn>.
+
+Example:
+set the sortColumn of widget "People" to "name" -- sorts the rows
+
+Related: sortColumn (property), sortOrder (property)
+**/
+property sortedRowList get getNothing set setSortedRowList
+metadata sortedRowList.user_visible is "false"
 metadata editValue.user_visible is "false"
 
 /**
@@ -2459,6 +2478,7 @@ private variable mDragged as Boolean
 private variable mImages as Array
 private variable mOpen as Boolean
 private variable mSortNumeric as Boolean
+private variable mSorting as Boolean
 private variable mEditPath as String
 private variable mEditName as String
 private variable mEditor as String
@@ -2519,6 +2539,7 @@ private handler setDefaults() returns nothing
 	put the empty array into mImages
 	put false into mOpen
 	put false into mSortNumeric
+	put false into mSorting
 	put "" into mEditPath
 	put "" into mEditName
 	put "" into mEditor
@@ -4658,7 +4679,25 @@ private handler sortRows() returns nothing
 		end if
 	end repeat
 
-	put sortedRows(mRows) into mRows
+	if mMaybeTree then
+		put anyChildren(mRows) into mMaybeTree
+	end if
+	if mMaybeTree then
+		put sortedRows(mRows) into mRows
+	else if the number of elements in mRows > 1 then
+		-- no children anywhere: the script puts the rows in order too and
+		-- hands them back through the sortedRowList
+		variable tCount as Number
+		put the number of elements in mRows into tCount
+		put true into mSorting
+		execute script kSortScript with [mRows, mSortColumn, mSortNumeric, mSortDescending]
+		variable tStillSorting as Boolean
+		put mSorting into tStillSorting
+		put false into mSorting
+		if tStillSorting or the number of elements in mRows is not tCount then
+			throw "hxtGrid could not sort the rows"
+		end if
+	end if
 	put the empty array into mSelected
 	if mMarked then
 		put unmarkedRows(mRows, "") into mRows
@@ -4688,106 +4727,79 @@ private handler allNumbers(in pRows as List) returns Boolean
 	return true
 end handler
 
+-- The rows in sorted order, each row's children sorted too.
+-- A loop in LCB over every row is slow (each operation costs far more than
+-- in script), and so is an LCB sort with a comparing handler, so the order
+-- is worked out by the engine in script: it gets the rows, sorts the row
+-- numbers by the cells of the sort column and hands the numbers back as
+-- lines. All that is left to do here is to take the rows in that order.
 private handler sortedRows(in pRows as List) returns List
-	variable tCount as Number
-	put the number of elements in pRows into tCount
-	variable tOrder as List
-	put [] into tOrder
-	variable tOrderDone as List
-	put [] into tOrderDone
-	variable tIndex as Number
-	variable tRow as Array
-
-	if mSortNumeric then
-		variable tPairs as List
-		put [] into tPairs
-		variable tPairsDone as List
-		put [] into tPairsDone
-		variable tJoined as List
-		put [] into tJoined
-		variable tJoinedDone as List
-		put [] into tJoinedDone
-		variable tWhole as Boolean
-		put true into tWhole
-		variable tSpan as Number
-		put 1 into tSpan
-		repeat while tSpan <= tCount
-			put tSpan * 10 into tSpan
-		end repeat
-		variable tLimit as Number
-		put the floor of (4000000 * 1000000000 / tSpan) into tLimit
-		repeat with tIndex from 1 up to tCount
-			put pRows[tIndex] into tRow
-			variable tValue as Number
-			put numberOf(tRow, mSortColumn) into tValue
-			if boolIn(tRow, mSortColumn, false) then
-				put 1 into tValue
-			end if
-			pushOnto(tPairsDone, tPairs, [tValue, tIndex])
-			if tWhole then
-				if tValue is not the floor of tValue or tValue > tLimit or tValue < -tLimit then
-					put false into tWhole
-				else
-					pushOnto(tJoinedDone, tJoined, tValue * tSpan + tIndex)
-				end if
-			end if
-		end repeat
-		if tWhole then
-			-- whole numbers: value and row number in one number, sorted by the engine
-			put joinedList(tJoinedDone, tJoined) into tJoined
-			sort tJoined in ascending numeric order
-			variable tBoth as Number
-			repeat for each element tBoth in tJoined
-				pushOnto(tOrderDone, tOrder, tBoth - tSpan * the floor of (tBoth / tSpan))
-			end repeat
-		else
-			put joinedList(tPairsDone, tPairs) into tPairs
-			sort tPairs using handler comparePairs
-			variable tPair as List
-			repeat for each element tPair in tPairs
-				pushOnto(tOrderDone, tOrder, tPair[2])
-			end repeat
-		end if
-	else
-		-- each key with its row number after it, so the text sort carries the number along
-		variable tKeys as List
-		put [] into tKeys
-		variable tKeysDone as List
-		put [] into tKeysDone
-		repeat with tIndex from 1 up to tCount
-			put pRows[tIndex] into tRow
-			pushOnto(tKeysDone, tKeys, the lower of stringOf(tRow, mSortColumn) & "\u{1}" & sortTag(tIndex))
-		end repeat
-		put joinedList(tKeysDone, tKeys) into tKeys
-		sort tKeys in ascending text order
-		variable tKey as String
-		repeat for each element tKey in tKeys
-			variable tTail as optional Number
-			put (char -9 to -1 of tKey) parsed as number into tTail
-			if tTail is not nothing then
-				pushOnto(tOrderDone, tOrder, tTail)
-			end if
-		end repeat
+	if the number of elements in pRows is 0 then
+		return pRows
 	end if
-	put joinedList(tOrderDone, tOrder) into tOrder
-
+	variable tOrderText as optional any
+	execute script kSortScript with [pRows, mSortColumn, mSortNumeric, ""]
+	put the result into tOrderText
+	variable tLines as List
+	put [] into tLines
+	if tOrderText is a string then
+		split tOrderText by "\n" into tLines
+	end if
+	if the number of elements in tLines is not the number of elements in pRows then
+		throw "hxtGrid could not sort the rows"
+	end if
 	if mSortDescending then
-		reverse tOrder
+		reverse tLines
 	end if
+	return rowsByLines(pRows, tLines)
+end handler
 
-	variable tSorted as List
-	put [] into tSorted
-	variable tSortedDone as List
-	put [] into tSortedDone
-	variable tNumber as Number
-	repeat for each element tNumber in tOrder
-		put pRows[tNumber] into tRow
-		if "children" is among the keys of tRow then
-			put sortedRows(childrenOf(tRow)) into tRow["children"]
+-- param(1) the rows, param(2) the column name, param(3) whether to sort as
+-- numbers. With param(4) empty it returns the row numbers in sorted order,
+-- one a line; with param(4) true (descending) or false it sets the
+-- sortedRowList of the widget to the rows in that order instead. Rows with
+-- equal cells keep their order (the other way round when descending). Text is compared in lower case, character
+-- by character; as a number, true counts as 1 and anything else that is
+-- not a number as 0.
+constant kSortScript is "local tRows, tColumn, tCount, tKeys, tOrder, tIndex, tValue\nput param(1) into tRows\nput param(2) into tColumn\nput the number of elements in tRows into tCount\nif param(3) then\n   repeat with tIndex = 1 to tCount\n      put tRows[tIndex][tColumn] into tValue\n      if tValue is not a number then\n         if tValue is \qtrue\q then\n            put 1 into tValue\n         else\n            put 0 into tValue\n         end if\n      end if\n      put tValue into tKeys[tIndex]\n      put tIndex & return after tOrder\n   end repeat\n   delete the last char of tOrder\n   sort lines of tOrder ascending numeric by tKeys[each]\nelse\n   repeat with tIndex = 1 to tCount\n      put tIndex & return after tOrder\n   end repeat\n   delete the last char of tOrder\n   set the caseSensitive to true\n   sort lines of tOrder ascending text by toLower(tRows[each][tColumn])\nend if\nif param(4) is empty then return tOrder\nlocal tNew\nput 0 into tIndex\nif param(4) then\n   repeat for each line tValue in tOrder\n      put tRows[tValue] into tNew[tCount - tIndex]\n      add 1 to tIndex\n   end repeat\nelse\n   repeat for each line tValue in tOrder\n      add 1 to tIndex\n      put tRows[tValue] into tNew[tIndex]\n   end repeat\nend if\nset the sortedRowList of me to tNew\nreturn empty"
+
+-- The rows back from kSortScript, in order. Only taken during a sort.
+private handler setSortedRowList(in pValue as optional List) returns nothing
+	if not mSorting or pValue is nothing then
+		return
+	end if
+	put pValue into mRows
+	put false into mSorting
+end handler
+
+-- pRows in the order of a list of row numbers as text.
+private handler rowsByLines(in pRows as List, in pLines as List) returns List
+	variable tPiece as List
+	put [] into tPiece
+	variable tDone as List
+	put [] into tDone
+	variable tFill as Number
+	put 0 into tFill
+	variable tRow as Array
+	variable tLine as String
+	variable tNumber as optional Number
+	repeat for each element tLine in pLines
+		put tLine parsed as number into tNumber
+		if tNumber is not nothing then
+			put pRows[tNumber] into tRow
+			if "children" is among the keys of tRow then
+				put sortedRows(childrenOf(tRow)) into tRow["children"]
+			end if
+			push tRow onto tPiece
+			add 1 to tFill
+			if tFill is 128 then
+				push tPiece onto tDone
+				put [] into tPiece
+				put 0 into tFill
+			end if
 		end if
-		pushOnto(tSortedDone, tSorted, tRow)
 	end repeat
-	return joinedList(tSortedDone, tSorted)
+	return joinedList(tDone, tPiece)
 end handler
 
 -- Takes the selection marks off again, noting the paths of the rows that had one.
@@ -7295,14 +7307,6 @@ private handler maxOf(in pLeft as Number, in pRight as Number) returns Number
 		return pLeft
 	end if
 	return pRight
-end handler
-
--- pValue as nine digits, so that numbers sort in order as text.
--- A row number as nine characters that sort as text.
-private handler sortTag(in pValue as Number) returns String
-	variable tText as String
-	put "00000000" & wholeString(pValue) into tText
-	return char -9 to -1 of tText
 end handler
 
 private handler paddedNumber(in pValue as Number) returns String
